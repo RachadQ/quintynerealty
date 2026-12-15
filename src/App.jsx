@@ -624,7 +624,7 @@ export default function App() {
       }
     } catch (error) {
       if (afterGoogleLogin && error.status === 401) {
-        setNotice({ type: 'error', text: 'Google sign-in succeeded, but your browser did not restore the app session. Allow cookies for this site and confirm the backend uses secure SameSite=None cookies.' })
+        setNotice({ type: 'error', text: 'Your sign-in session could not be restored. Open the app in Safari or Chrome and retry with cookies enabled for this site.' })
       } else if (error.status !== 401) setNotice({ type: 'error', text: error.message })
       setSession(null)
     } finally { if (silent !== true) setLoading(false) }

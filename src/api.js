@@ -1,12 +1,10 @@
 function apiOrigin() {
-  const configured = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? window.location.origin : 'http://localhost:8002')
+  // Keep login, session checks, CSRF and file downloads on the app origin.
+  if (import.meta.env.PROD) return '/api'
+  const configured = import.meta.env.VITE_API_URL || 'http://localhost:8002'
   const parsed = new URL(configured, window.location.origin)
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)
   if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
     throw new Error('VITE_API_URL must be a safe HTTP(S) origin')
-  }
-  if (import.meta.env.PROD && parsed.protocol !== 'https:' && !local) {
-    throw new Error('VITE_API_URL must use HTTPS outside local development')
   }
   return parsed.origin
 }
@@ -46,9 +44,6 @@ function sanitizeExternalUrls(value) {
 
 export async function api(path, options = {}) {
   if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) throw new Error('Invalid API path')
-  if (import.meta.env.PROD && !import.meta.env.VITE_API_URL) {
-    throw new Error('VITE_API_URL is missing from this deployment. Set it to the backend URL in Vercel and redeploy the frontend.')
-  }
   const { responseType, ...requestOptions } = options
   const method = options.method || 'GET'
   const headers = { Accept: responseType === 'blob' ? 'application/pdf' : 'application/json', ...options.headers }
@@ -62,7 +57,7 @@ export async function api(path, options = {}) {
   if (response.ok && responseType === 'blob') return response.blob()
   const contentType = response.headers.get('content-type') || ''
   if (!contentType.includes('application/json') && !contentType.includes('+json')) {
-    throw new Error(`The API returned a webpage or non-JSON response (${response.status}). Check VITE_API_URL and the backend deployment.`)
+    throw new Error(`The API returned a webpage or non-JSON response (${response.status}). Check the API route and backend deployment.`)
   }
   let data
   try { data = await response.json() }
@@ -74,6 +69,9 @@ export async function api(path, options = {}) {
     const error = new Error(data?.detail || `Request failed (${response.status})`)
     error.status = response.status
     throw error
+  }
+  if (API_URL === '/api' && path === '/storage/onedrive/status' && data?.connect_url) {
+    data.connect_url = '/api/storage/onedrive/connect?via_app=true'
   }
   return sanitizeExternalUrls(data)
 }

@@ -93,7 +93,7 @@ h1,h2,h3,.brand-mark,.brand strong,.stats strong{font-family:Inter,ui-sans-serif
 
 .default-vehicle-picker{display:flex;align-items:end;justify-content:space-between;gap:14px;flex-wrap:wrap}.default-vehicle-picker label{display:grid;gap:6px;font-weight:700}.default-vehicle-picker select{min-width:260px;min-height:42px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}.default-vehicle-picker small{color:var(--muted)}
 
-.place-field{position:relative}.place-suggestions{position:absolute;z-index:30;top:100%;left:0;right:0;display:grid;max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:#fff;box-shadow:0 10px 24px #18203a24}.place-suggestions button{padding:10px 12px;border:0;border-bottom:1px solid var(--line);background:#fff;text-align:left;color:var(--ink)}.place-suggestions button:hover,.place-suggestions button:focus{background:var(--violet-soft)}
+.place-field{position:relative}.place-suggestions{position:absolute;z-index:30;top:100%;left:0;right:0;display:block;max-height:min(360px,50vh);overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:8px;background:#fff;box-shadow:0 10px 24px #18203a24}.place-suggestions button{display:block;width:100%;height:auto;min-height:48px;white-space:normal;overflow-wrap:anywhere;font-size:14px;line-height:1.4;padding:10px 12px;border:0;border-bottom:1px solid var(--line);background:#fff;text-align:left;color:var(--ink)}.place-suggestions button:hover,.place-suggestions button:focus{background:var(--violet-soft)}
 
 .vehicle-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.vehicle-actions .text-button{padding:0}.vehicle-actions .danger-link{border:0;background:none;color:#c74b5f;font-size:12px;font-weight:600;padding:0}
 
@@ -1086,4 +1086,10 @@ h1,h2,h3,.brand-mark,.brand strong,.stats strong{font-family:Inter,ui-sans-serif
 @media (max-width: 700px) {
   .saved-trip-picker { flex-direction: column; align-items: stretch }
   .saved-trip-picker select { font-size: 16px; min-height: 48px }
+}
+
+.place-suggestions .place-address { display: block; color: #20263a; text-align: left; font-weight: 500 }
+@media (max-width: 700px) {
+  .place-suggestions button { font-size: 16px }
+  .place-suggestions { max-height: min(320px, 45dvh) }
 }

@@ -3,10 +3,10 @@
 ## `src/api.js`
 
 - L1 `apiOrigin`
-- L14 `API_URL`
-- L19 `getCsrfToken`
-- L33 `sanitizeExternalUrls`
-- L47 `api`
+- L12 `API_URL`
+- L17 `getCsrfToken`
+- L31 `sanitizeExternalUrls`
+- L45 `api`
 
 ## `src/App.jsx`
 
@@ -70,7 +70,9 @@ Search this file directly for the relevant selector or entry point.
 ## `src/PlaceInput.jsx`
 
 - L5 `placeSuggestionCache`
-- L7 `PlaceInput`
+- L7 `addressText`
+- L14 `googleSuggestion`
+- L21 `PlaceInput`
 
 ## `src/ReceiptItems.jsx`
 

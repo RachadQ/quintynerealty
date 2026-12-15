@@ -63,6 +63,8 @@ Receipts store an optional `hst_amount`, separate from the tax-inclusive receipt
 Annual vehicle kilometres are calculated from non-deleted trips dated in the current calendar year, and update after logging a trip. Trips can be business or personal; older trips without a purpose are treated as business. The insurance business-use percentage uses logged business kilometres divided by all logged kilometres. Insurance estimates assume twelve months at the saved monthly cost and a complete driving log. Historical manually entered annual totals are retained in storage but no longer used for this calculation.
 
 
+You can log a trip before adding a gas receipt. Later, add the receipt with the same vehicle and fuel volume in litres. The app updates the fuel balance automatically. Log each trip only once.
+
 Gas receipt usage is automatic FIFO per vehicle: receipt date first, upload time to break ties. Trips are allocated chronologically and can consume fuel across multiple receipts. Existing trip distances are included regardless of their old manual receipt selection; stored history is retained. Exhausted receipts have zero remaining litres. Fuel used beyond recorded purchases remains visible in the vehicle overdrawn warning and is allocated when another receipt is added.
 
 
@@ -80,10 +82,10 @@ The spreadsheet is rebuilt from saved trip records, so retries do not duplicate 
 
 ## Frontend deployment API URL
 
-In Vercel, set `VITE_API_URL` to the backend HTTPS origin for the relevant Production/Preview environment, then redeploy the frontend. Vite embeds this value during the build. The frontend catch-all rewrite serves the app UI and does not proxy backend APIs. Leaving the production API URL unset used to request `/auth/bootstrap` from the frontend, receive `index.html`, and crash while reading `session.user.full_name`. Missing settings and invalid API/session responses now show a visible error instead.
+On Vercel, the browser sends requests to `/api` on the app domain. The first rewrite in `vercel.json` forwards them to the deployed backend before the SPA fallback. Update that destination if the API moves. Keep the frontend origin registered with Google and in the backend configuration. Local development uses `VITE_API_URL`.
 
 
-The login screen uses the Google Identity Services flow from Devante. The backend verifies the credential and requires an existing active user account. Microsoft sign-in is used for connecting OneDrive storage only. Set `GOOGLE_OAUTH_CLIENT_ID` in the backend Vercel project and authorize the frontend origin in Google Cloud. Use secure SameSite=None cookies for the separate Vercel frontend/API hosts; CSRF tokens are returned by the backend rather than read from another origin's cookies.
+The login screen uses the Google Identity Services flow from Devante. The backend verifies the credential and requires an existing active user account. Microsoft sign-in is used for connecting OneDrive storage only. Set `GOOGLE_OAUTH_CLIENT_ID` in the backend Vercel project and authorize the frontend origin in Google Cloud. Session cookies are Secure and HttpOnly. The API returns a CSRF token for authenticated changes.
 
 
 Google popup sign-in uses `Cross-Origin-Opener-Policy: same-origin-allow-popups` and `Referrer-Policy: strict-origin-when-cross-origin`. Vercel headers are configured explicitly in `vercel.json`; the `_headers` file covers hosts that support that format and permits Google Identity Services scripts, styles, and frames. Vite development and preview use the same popup policy. Redeploy the frontend for header changes to take effect. Popup policy warnings alone do not confirm a login failure: verify POST `/auth/google` and the following bootstrap request.

@@ -17,10 +17,10 @@ export function loadGoogleMaps() {
   return loading
 }
 
-export async function geocodeGoogleAddress(address) {
+export async function geocodeGoogleAddress(address, placeId) {
   const maps = await loadGoogleMaps()
   const { Geocoder } = await maps.importLibrary('geocoding')
-  const { results } = await new Geocoder().geocode({ address, region: 'ca' })
+  const { results } = await new Geocoder().geocode(placeId ? { placeId } : { address, region: 'ca' })
   const number = address.trim().match(/^(\d+[A-Za-z]?(?:-\d+[A-Za-z]?)?)\s+/)?.[1]
   const result = results.find(item => !item.partial_match && (!number || item.address_components.some(part => part.types.includes('street_number') && part.long_name.toLowerCase() === number.toLowerCase())))
   if (!result) return null
