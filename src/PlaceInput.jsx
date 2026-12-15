@@ -6,6 +6,7 @@ const placeSuggestionCache = new Map()
 
 export default function PlaceInput({ label, value, onChange, placeholder, required = false, maxLength = 300, onPlaceSelected, onResolvingChange, endpoint = "/vehicles/place-suggestions" }) {
   const inputId = useId()
+  const editing = useRef(false)
   const numberedAddress = value.trim().match(/^(\d+[A-Za-z]?(?:-\d+[A-Za-z]?)?)\s+/)?.[1]
   const selectedAddress = useRef('')
   const session = useRef(null)
@@ -22,7 +23,7 @@ export default function PlaceInput({ label, value, onChange, placeholder, requir
   useEffect(() => {
     setLoading(false)
     setError('')
-    if (value === selectedAddress.current) { setOpen(false); return }
+    if (!editing.current || value === selectedAddress.current) { setOpen(false); return }
     if (value.trim().length < 6) { setSuggestions([]); setOpen(false); return }
     const cached = !googleMapsConfigured && placeSuggestionCache.get(`${endpoint}:${value.trim().toLowerCase()}`)
     if (cached) { setSuggestions(cached); setOpen(true); return }
@@ -69,12 +70,12 @@ export default function PlaceInput({ label, value, onChange, placeholder, requir
       }
       if (version !== selectionVersion.current) return
       if (address.length > maxLength) throw new Error('This address is too long. Keep a shorter street address including city and postal code.')
-      selectedAddress.current = address; onChange(address)
+      selectedAddress.current = address; onChange(address, point)
       if (point) onPlaceSelected?.(point)
       setOpen(false)
     } catch (e) { if (version === selectionVersion.current) setError(e.message) }
     finally { if (version === selectionVersion.current) setSelecting(false) }
   }
   useEffect(() => () => { selectionVersion.current += 1 }, [])
-  return <label className="place-field">{label}<input id={inputId} autoComplete="off" required={required} maxLength={maxLength} value={value} onFocus={() => value.trim().length >= 6 && setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 120)} onChange={e => { selectionVersion.current += 1; setSelecting(false); onChange(e.target.value) }} placeholder={placeholder}/>{open && <div className="place-suggestions" role="listbox"><button type="button" role="option" className="use-entered-address" onMouseDown={e => e.preventDefault()} onClick={() => { selectionVersion.current += 1; setSelecting(false); setOpen(false) }}><strong>Use entered address</strong><span>{value.trim()}</span></button>{(loading || selecting) && <p className="place-search-status">{selecting ? 'Loading selected address...' : 'Searching addresses...'}</p>}{!loading && !error && matchingSuggestions.length === 0 && <p className="place-search-status">No exact address match. Your entered address is kept.</p>}{matchingSuggestions.map((item,index) => <button type="button" role="option" disabled={selecting} key={`${item.label}-${index}`} onMouseDown={e => e.preventDefault()} onClick={() => choose(item)}>{item.label}</button>)}{googleMapsConfigured && <img className="google-places-attribution" src="https://maps.gstatic.com/mapfiles/api-3/images/powered-by-google-on-white3.png" alt="Powered by Google"/>}</div>}{error && <small role="alert">{error}</small>}</label>
+  return <label className="place-field">{label}<input id={inputId} autoComplete="off" required={required} maxLength={maxLength} value={value} onFocus={() => { editing.current = true; if (value.trim().length >= 6) setOpen(true) }} onBlur={() => { editing.current = false; setTimeout(() => setOpen(false), 120) }} onChange={e => { selectionVersion.current += 1; setSelecting(false); onChange(e.target.value) }} placeholder={placeholder}/>{open && <div className="place-suggestions" role="listbox"><button type="button" role="option" className="use-entered-address" onMouseDown={e => e.preventDefault()} onClick={() => { selectionVersion.current += 1; setSelecting(false); setOpen(false) }}><strong>Use entered address</strong><span>{value.trim()}</span></button>{(loading || selecting) && <p className="place-search-status">{selecting ? 'Loading selected address...' : 'Searching addresses...'}</p>}{!loading && !error && matchingSuggestions.length === 0 && <p className="place-search-status">No exact address match. Your entered address is kept.</p>}{matchingSuggestions.map((item,index) => <button type="button" role="option" disabled={selecting} key={`${item.label}-${index}`} onMouseDown={e => e.preventDefault()} onClick={() => choose(item)}>{item.label}</button>)}{googleMapsConfigured && <img className="google-places-attribution" src="https://maps.gstatic.com/mapfiles/api-3/images/powered-by-google-on-white3.png" alt="Powered by Google"/>}</div>}{error && <small role="alert">{error}</small>}</label>
 }

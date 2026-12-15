@@ -23,13 +23,13 @@
 - L161 `CATEGORIES`
 - L166 `DropZone`
 - L293 `UploadForm`
-- L574 `App`
-- L737 `Reports`
-- L749 `categoryLabel`
-- L750 `money`
-- L752 `canFrom`
-- L753 `Empty`
-- L754 `Overview`
+- L578 `App`
+- L743 `Reports`
+- L755 `categoryLabel`
+- L756 `money`
+- L758 `canFrom`
+- L759 `Empty`
+- L760 `Overview`
 
 ## `src/businessActivities.js`
 
@@ -39,8 +39,8 @@
 
 ## `src/GasVehicles.jsx`
 
-- L5 `vehicleCatalogCache`
-- L6 `GasVehicles`
+- L6 `vehicleCatalogCache`
+- L7 `GasVehicles`
 
 ## `src/googleMaps.js`
 
@@ -88,7 +88,7 @@ Search this file directly for the relevant selector or entry point.
 - L8 `date`
 - L9 `category`
 - L11 `ReceiptsView`
-- L84 `ReceiptDetails`
+- L90 `ReceiptDetails`
 
 ## `src/session.js`
 
@@ -99,3 +99,7 @@ Search this file directly for the relevant selector or entry point.
 - L8 `blank`
 - L9 `hasPoint`
 - L11 `VendingMachines`
+## `src/useTripRoute.js`
+
+- L5 `resolvePoint`
+- L14 `useTripRoute`

@@ -57,6 +57,14 @@ This is the mobile-first React client for the Quintyne Realty inc FastAPI servic
 
 - Reuse existing components and visual tokens before adding a dependency.
 - Keep desktop navigation and mobile bottom navigation synchronized when adding a view.
-- Add mobile CSS in the existing `max-width: 700px` section unless a component requires a clearly scoped breakpoint.
 - Do not remove phone safe-area rules, camera capture, OCR correction, or sticky form actions during refactors.
 - Run the production build after every UI change.
+
+## Responsive UI requirements
+
+- Every new or changed screen, component and state must work on phones, tablets and desktops. This includes navigation, dialogs, tables, charts, maps, uploads, loading indicators and errors.
+- Use responsive CSS in the frontend's `src/index.css`. Reuse the existing `@media (max-width: 700px)` rules for phone layouts. Add scoped media queries where content needs another breakpoint. Use CSS for layout instead of JavaScript screen-width checks.
+- Let columns stack, controls wrap and images shrink to fit. Wrap long filenames and messages. Keep page content free of horizontal scrolling. Contain any necessary wide-table scrolling within the table region.
+- Keep touch targets at least 44 by 44 CSS pixels and mobile input text at least 16px. Preserve safe-area padding, keyboard access, sticky actions and access to all desktop functions without hover.
+- Check changed views at 360 by 800, 390 by 844, tablet and desktop widths. Resize across the affected breakpoints and check for clipping, overlapping controls and hidden actions. Report which sizes you verified and any untested layouts.
+- For API changes that affect displayed data, check the corresponding frontend views with long values, missing fields and error responses. Keep presentation rules in the frontend.

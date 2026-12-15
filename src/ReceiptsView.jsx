@@ -35,7 +35,12 @@ export default function ReceiptsView({ items, onReceipts, previews, can, isAdmin
         if (status.connected) {
           if (isAdmin) {
             setSyncing(true)
-            await api('/storage/onedrive/sync', { method: 'POST' })
+            try {
+              await api('/storage/onedrive/sync', { method: 'POST' })
+            } catch (error) {
+              // A timed-out batch may already have completed individual receipts.
+              if (active) setCloudError(error.message)
+            }
           }
           const updated = await api('/receipts')
           if (active) onReceipts(updated)
@@ -55,15 +60,16 @@ export default function ReceiptsView({ items, onReceipts, previews, can, isAdmin
   const [activity, setActivity] = useState('')
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(null)
+  const currentReceipt = items.find(row => row.id === selected?.id)
   const shown = (onlyPending ? pending : items).filter(item => (!activity || normalizeBusinessActivity(item.business_activity) === activity) && `${item.vendor || ''} ${item.filename || ''}`.toLowerCase().includes(query.toLowerCase()))
   return <section>
     <div className="section-head"><div><h2>Business receipts</h2><p>Track receipts by business activity and expense category.</p></div>{can('RECEIPTS_CREATE') && <button className="button" onClick={onUpload}>+ Add receipt</button>}</div>
-    {isAdmin && <div className="onedrive-status panel"><div><strong>OneDrive receipt storage</strong><p>{cloud?.configuration_error ? 'OneDrive configuration needs attention.' : cloud?.connected ? 'Connected. Receipts save to Quintyne Realty / year / category / month in OneDrive.' : cloud?.configured ? 'Ready to connect your Microsoft account.' : cloud ? 'Microsoft app credentials are not configured in the backend.' : 'Checking storage connection...'}</p>{(cloudError || cloud?.configuration_error) && <p role="alert">{cloudError || cloud.configuration_error}</p>}</div>{cloud?.connect_url && <a className="button secondary" href={cloud.connect_url}>{cloud.connected ? 'Reconnect OneDrive' : 'Connect OneDrive'}</a>}</div>}
+    {isAdmin && <div className="onedrive-status panel"><div><strong>OneDrive receipt storage</strong><p>{cloud?.configuration_error ? 'OneDrive configuration needs attention.' : cloud?.connected ? 'Connected. Receipts save to Quintyne Realty / year / category / month in OneDrive.' : cloud?.configured ? 'Ready to connect your Microsoft account.' : cloud ? 'Microsoft app credentials are not configured in the backend.' : 'Checking storage connection...'}</p>{(cloudError || cloud?.configuration_error) && <p role="alert">{cloudError || cloud.configuration_error}</p>}</div>{cloud?.connect_url && !cloud.connected && <a className="button secondary" href={cloud.connect_url}>Connect OneDrive</a>}</div>}
     {pending.length > 0 && <div className="onedrive-status panel">
       <div role="status">
         <strong>OneDrive queue ({pending.length})</strong>
         <p>{!cloud?.connected ? 'Saved in the app. Uploads will start when OneDrive connects.'
-          : pending.some(item => item.sync_failed) ? 'Upload delayed. We will retry automatically. If this continues, reconnect OneDrive.'
+          : pending.some(item => item.sync_failed) ? 'Upload delayed. We will retry automatically.'
           : syncing ? 'Uploading saved receipts...' : 'Saved in the app and waiting to upload.'}</p>
       </div>
       <button type="button" className="button secondary" aria-pressed={onlyPending}
@@ -76,7 +82,7 @@ export default function ReceiptsView({ items, onReceipts, previews, can, isAdmin
     {can('RECEIPTS_CREATE') && previews.length > 0 && <section className="receipt-previews panel"><h3>Receipt previews ({previews.length})</h3>{previews.map(preview => <div className={`background-job ${preview.status}`} key={preview.job_id}><div><strong>{preview.filename}</strong><span>{preview.status === 'completed' ? 'Ready for review' : preview.status === 'failed' ? preview.error || 'Enter details manually' : 'Reading receipt…'}</span></div><button className="button secondary" disabled={!['completed', 'failed'].includes(preview.status)} onClick={() => onReview(preview)}>Review</button></div>)}</section>}
     <div className="document-grid">{shown.map(item => <article className="document-card" key={item.id}><button className="doc-main receipt-details-trigger" onClick={() => setSelected(item)}><h3>{item.vendor || item.filename}</h3><p>{businessActivityLabel(item.business_activity)}</p><div className="doc-meta"><span>{date(item.incurred_at)}</span><span>{item.transaction_type === 'income' ? 'Income' : 'Expense'}</span><span>{category(item.category)}</span><span>HST: {item.hst_amount == null ? 'Not recorded' : money({ ...item, amount: item.hst_amount })}</span>{item.amount != null && <strong>{money(item)}</strong>}</div>{item.onedrive_pending && <span className="receipt-view-hint">Queued for OneDrive</span>}<span className="receipt-view-hint">View receipt</span></button>{can('RECEIPTS_DELETE') && <button className="delete-file" onClick={() => onDelete(item)} aria-label={`Delete ${item.vendor || item.filename}`}>×</button>}</article>)}</div>
     {!shown.length && <div className="empty"><p>{items.length ? 'No receipts match these filters.' : 'Add your first business receipt.'}</p></div>}
-    {selected && <ReceiptDetails key={selected.id} item={selected} canEdit={can('RECEIPTS_UPDATE')} Modal={Modal} onClose={() => setSelected(null)} onRefresh={onRefresh}/>}
+    {currentReceipt && <ReceiptDetails key={currentReceipt.id} item={currentReceipt} canEdit={can('RECEIPTS_UPDATE')} Modal={Modal} onClose={() => setSelected(null)} onRefresh={onRefresh}/>}
     {can('RECEIPTS_CREATE') && <button className="mobile-fab" onClick={onUpload}><span>＋</span>Add receipt</button>}
   </section>
 }
@@ -92,14 +98,16 @@ function ReceiptDetails({ item, canEdit, Modal, onClose, onRefresh }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    if (item.web_url) return undefined
+    if (item.web_url && !item.onedrive_pending && item.storage_provider !== 'onedrive') return undefined
+    setPreviewError(false)
+    setPreview('')
     let disposed = false, url = ''
     api(`/receipts/${item.id}/file`, { responseType: 'blob' }).then(blob => {
       if (disposed) return
       url = URL.createObjectURL(blob); setPreview(url)
     }).catch(() => { if (!disposed) setPreviewError(true) })
     return () => { disposed = true; if (url) URL.revokeObjectURL(url) }
-  }, [item.id, item.web_url])
+  }, [item.id, item.web_url, item.onedrive_pending, item.storage_provider])
   const save = async event => {
     event.preventDefault(); setBusy(true); setError('')
     try { await api(`/receipts/${item.id}`, { method: 'PATCH', body: JSON.stringify({ business_activity: activity, ...(editing ? itemPayload(review) : item.hst_rate_bps != null ? {} : { hst_amount: hst === '' ? null : Number(hst) }) }) }); await onRefresh(); onClose() }
@@ -110,5 +118,5 @@ function ReceiptDetails({ item, canEdit, Modal, onClose, onRefresh }) {
       {editing ? <ReceiptItems review={review} onChange={setReview} currency={item.currency} original={item.receipt_total ?? item.amount} reviewed={checked} onReview={setChecked}/> : <>
       <button type="button" className="button secondary" onClick={() => setEditing(true)}>Edit purchased items</button>
       {item.hst_rate_bps == null && <label>HST amount (included in total)<input type="number" min="0" max={item.amount ?? undefined} step="0.01" value={hst} onChange={e => setHst(e.target.value)} placeholder="Not recorded"/><small>Enter the amount on the original receipt, or 0 if no HST was charged.</small></label>}</>}
-      {error && <p role="alert">{error}</p>}<button className="button" disabled={busy || (editing && (!checked || !review.items.length || Number(totals(review).subtotal) < 0))}>{busy ? 'Saving…' : 'Save receipt details'}</button></form>}<div className="receipt-info-preview">{preview && !previewError ? item.mime_type === 'application/pdf' ? <iframe title="Receipt preview" src={preview}/> : <img alt={item.filename} src={preview} onError={() => setPreviewError(true)}/> : !item.web_url && <p>{previewError ? 'Preview unavailable. Open the original below.' : 'Loading preview…'}</p>}</div>{!editing && item.line_items?.length > 0 && <section><h3>Reviewed items</h3>{item.line_items.map((line, index) => <p key={index}>{line.included ? 'Business' : 'Excluded'}: {line.description}: {money({ ...item, amount: line.amount })}</p>)}{item.receipt_total != null && <p>Original receipt total: {money({ ...item, amount: item.receipt_total })}</p>}</section>}{item.ocr_text && <details><summary>Extracted text</summary><pre>{item.ocr_text}</pre></details>}<a className="button secondary" href={item.web_url || `${API_URL}/receipts/${item.id}/file`} target="_blank" rel="noreferrer">Open original receipt</a></div></Modal>
+      {error && <p role="alert">{error}</p>}<button className="button" disabled={busy || (editing && (!checked || !review.items.length || Number(totals(review).subtotal) < 0))}>{busy ? 'Saving…' : 'Save receipt details'}</button></form>}<div className="receipt-info-preview">{preview && !previewError ? item.mime_type === 'application/pdf' ? <iframe title="Receipt preview" src={preview}/> : <img alt={item.filename} src={preview} onError={() => setPreviewError(true)}/> : (!item.web_url || item.onedrive_pending || item.storage_provider === 'onedrive') && <p>{previewError ? 'Preview unavailable. Open the original below.' : 'Loading preview…'}</p>}</div>{!editing && item.line_items?.length > 0 && <section><h3>Reviewed items</h3>{item.line_items.map((line, index) => <p key={index}>{line.included ? 'Business' : 'Excluded'}: {line.description}: {money({ ...item, amount: line.amount })}</p>)}{item.receipt_total != null && <p>Original receipt total: {money({ ...item, amount: item.receipt_total })}</p>}</section>}{item.ocr_text && <details><summary>Extracted text</summary><pre>{item.ocr_text}</pre></details>}<a className="button secondary" href={item.web_url || `${API_URL}/receipts/${item.id}/file`} target="_blank" rel="noreferrer">Open original receipt</a></div></Modal>
 }

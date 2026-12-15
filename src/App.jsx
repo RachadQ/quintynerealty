@@ -292,6 +292,7 @@ export function DropZone({
 
 function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicles = [], forceGas = false }) {
   const restored = backgroundJob?.preview || {}
+  const [previewId, setPreviewId] = useState(backgroundJob?.job_id)
   const [form, setForm] = useState({
     document_type: type,
     transaction_type: restored.suggested_transaction_type || 'expense',
@@ -377,6 +378,7 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
     setItemsReviewed(false)
     setReceiptTotal('')
     setItemMessage('')
+    setPreviewId(undefined)
     setFile(primaryFile)
     setPreviewUrl('')
     setPreviewing(true)
@@ -388,7 +390,9 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
     data.append('document_type', type)
     try {
       const queued = await api('/receipts/preview', { method: 'POST', body: data })
-      if (onJobQueued) onJobQueued({ ...queued, documentType: type, file: primaryFile, filename: primaryFile.name })
+      onJobQueued?.({ ...queued, documentType: type, file: primaryFile, filename: primaryFile.name, mime_type: primaryFile.type })
+      if (requestId !== previewRequest.current) return
+      setPreviewId(queued.job_id)
       let job = queued
       let attempts = 0
       while (requestId === previewRequest.current && ['queued', 'processing'].includes(job.status) && attempts < 300) {
@@ -460,9 +464,9 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
       data.set('amount', businessTotal)
     }
     if (receiptTotal !== '') data.set('receipt_total', receiptTotal)
-    if (file) data.append('file', file)
+    if (file && !previewId) data.append('file', file)
     try {
-      await onSave(data, backgroundJob?.job_id)
+      await onSave(data, previewId)
     } finally {
       setBusy(false)
     }
@@ -674,7 +678,9 @@ export default function App() {
   const flash = (text, type = 'success') => { setNotice({ text, type }); setTimeout(() => setNotice(null), 3500) }
   const saveUser = async (form) => { try { if (modal.user) await api(`/configuration/users/${modal.user.id}`, { method: 'PATCH', body: JSON.stringify(form) }); else await api('/configuration/users', { method: 'POST', body: JSON.stringify(form) }); setModal(null); flash('User saved successfully.'); const u = await api('/configuration/users'); setUsers(u) } catch (e) { flash(e.message, 'error') } }
   const saveRole = async (form) => { try { if (modal.role) { const { code, ...body } = form; await api(`/configuration/roles/${modal.role.id}`, { method: 'PATCH', body: JSON.stringify(body) }) } else await api('/configuration/roles', { method: 'POST', body: JSON.stringify(form) }); setModal(null); flash('Role saved successfully.'); const r = await api('/configuration/roles'); setRoles(r) } catch (e) { flash(e.message, 'error') } }
-  const queueReceiptJob = (job) => { setReceiptJobs(current => [...current.filter(item => item.job_id !== job.job_id), job]); setModal(current => current?.type === 'upload' ? { ...current, backgroundJob: job } : current) }
+  const queueReceiptJob = job => setReceiptJobs(current => [
+    ...current.filter(item => item.job_id !== job.job_id), job,
+  ])
   const startBackgroundReceipts = async (selectedFiles) => {
     const files = Array.from(selectedFiles || []).slice(0, 20)
     if (!files.length) return

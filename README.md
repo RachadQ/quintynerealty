@@ -2,27 +2,47 @@
 
 React + Vite frontend for `D:\Dev\quintynerealty\back`.
 
-## Run locally
+## Run locally on Windows
 
-Start the backend on port 8002, then run:
+Use two PowerShell terminals. These commands assume the repositories are in `D:\Dev\quintynerealty\back` and `D:\Dev\quintynerealty\front`. Adjust the paths if needed. Install Python 3.12, Node.js 22.12+ with npm, and start MongoDB locally or use a development Atlas database.
+
+### First-time backend setup
+
+Follow [First-time backend setup](https://github.com/RachadQ/quintynerealty-back#first-time-backend-setup) to install the Python dependencies and configure `back/.env` for local access. Use the same host, `127.0.0.1`, for both services so the browser sends session cookies correctly.
+
+### Terminal 1 - start the API
 
 ```powershell
-cd D:\Dev\quintynerealty\front
-Copy-Item .env.example .env
-npm install
-npm run dev
+Set-Location D:\Dev\quintynerealty\back
+.\.venv\Scripts\python.exe -m uvicorn server:app --host 127.0.0.1 --port 8002 --reload
 ```
 
-Open http://localhost:5174. The API base URL is controlled with `VITE_API_URL` and defaults to `http://localhost:8002`.
+Leave this terminal running. Open [API health](http://127.0.0.1:8002/health) and check for `"database": "connected"`. If it fails, check MongoDB and the database name in `MONGODB_URI`.
 
-The backend `.env` must include:
+### Terminal 2 - start the frontend
 
-```text
-FRONTEND_URL=http://localhost:5174
-CORS_ALLOWED_ORIGINS=http://localhost:5174
+```powershell
+Set-Location D:\Dev\quintynerealty\front
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+npm.cmd ci
 ```
 
-A Google OAuth Web client ID and MongoDB must be configured in the backend before Google sign-in can complete.
+Set these values in `front/.env` before starting Vite.
+
+```dotenv
+VITE_API_URL=http://127.0.0.1:8002
+VITE_AUTH_MODE=bypass
+```
+
+```powershell
+npm.cmd run dev
+```
+
+Open [Quintyne Realty](http://127.0.0.1:5174) and select **Sign in as Local Developer**. For Google sign-in, configure the backend Google OAuth client and an active user instead.
+
+### Start again
+
+With MongoDB running, repeat the two `Set-Location` commands in separate terminals and run the Uvicorn and `npm.cmd run dev` commands above. Repeat dependency installation when the requirements or lockfile change. Press **Ctrl+C** in each terminal to stop the servers.
 
 The frontend also includes receipt screenshot capture, automatic OCR review, Google Drive links, business activity filters, and weekly/monthly/yearly profit-and-loss reports. See the backend README for Drive service-account setup. Non-super-admin roles need the appropriate `RECEIPTS_*` permissions.
 
