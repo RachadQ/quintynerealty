@@ -1,3 +1,5 @@
+import ReceiptItems from './ReceiptItems'
+import { reviewReceipt, totals, itemPayload } from './receiptMath'
 import ReceiptsView from './ReceiptsView.jsx'
 import { BUSINESS_ACTIVITIES } from './businessActivities.js'
 import { validateSession } from './session.js'
@@ -305,13 +307,12 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
     fuel_litres: restored.suggested_fuel_litres || restored.suggested_litres || '',
     ocr_text_override: restored.ocr_text || '',
   })
-  const reviewItems = result => [...(result.line_items || []), ...(result.receipt_tax_amount > 0 ? [{ description: 'Taxes (adjust to business portion)', amount: result.receipt_tax_amount, included: true }] : [])]
-  const [lineItems, setLineItems] = useState(() => reviewItems(restored))
+  const [review, setReview] = useState(() => reviewReceipt(restored))
+  const lineItems = review.items
   const [receiptTotal, setReceiptTotal] = useState(restored.suggested_amount ?? '')
   const [itemMessage, setItemMessage] = useState(restored.item_review_message || '')
   const [itemsReviewed, setItemsReviewed] = useState(false)
-  const businessTotal = (lineItems.reduce((sum, item) => sum + (item.included ? Math.round(Number(item.amount || 0) * 100) : 0), 0) / 100).toFixed(2)
-  const updateItem = (index, change) => { setLineItems(items => items.map((item, i) => i === index ? { ...item, ...change } : item)); setItemsReviewed(false) }
+  const { total: businessTotal, tax: businessHst, subtotal } = totals(review)
   const [file, setFile] = useState(backgroundJob?.file || null)
   const [busy, setBusy] = useState(false)
   const [previewing, setPreviewing] = useState(['queued', 'processing'].includes(backgroundJob?.status))
@@ -372,7 +373,7 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
 
     const requestId = ++previewRequest.current
     setPreviewImageFailed(false)
-    setLineItems([])
+    setReview(reviewReceipt({}))
     setItemsReviewed(false)
     setReceiptTotal('')
     setItemMessage('')
@@ -400,7 +401,8 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
       if (['queued', 'processing'].includes(job.status)) throw new Error('OCR preview timed out.')
       if (job.status === 'failed') throw new Error(job.error || 'OCR preview failed')
       const result = job.preview || {}
-      setLineItems(reviewItems(result))
+      setReview(reviewReceipt(result))
+      setItemsReviewed(false)
       setReceiptTotal(result.suggested_amount ?? '')
       setItemMessage(result.item_review_message || '')
       const extractedLitres = result.suggested_fuel_litres || result.suggested_litres || ''
@@ -446,8 +448,15 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
     setBusy(true)
     const data = new FormData()
     Object.entries(form).forEach(([key, value]) => (value !== '' || key === 'ocr_text_override') && data.append(key, value))
+    if (form.category !== 'gas') {
+      data.delete('vehicle_id')
+      data.delete('fuel_litres')
+    }
     if (lineItems.length) {
-      data.set('line_items', JSON.stringify(lineItems.map(item => ({ ...item, amount: Number(item.amount) }))))
+      const payload = itemPayload(review)
+      data.set('line_items', JSON.stringify(payload.line_items))
+      data.set('hst_rate_bps', payload.hst_rate_bps)
+      data.set('hst_amount', businessHst)
       data.set('amount', businessTotal)
     }
     if (receiptTotal !== '') data.set('receipt_total', receiptTotal)
@@ -505,17 +514,13 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
       </details>
     )}
 
-    <section className="receipt-item-review"><h3>Review purchased items</h3>
-      <p>{itemMessage || 'Add any missing items manually.'} Uncheck personal purchases. Amounts are line totals; include tax and negative discounts separately.</p>
-      {lineItems.map((item, index) => <div className="receipt-item-row" key={index}>
-        <label className="receipt-item-check"><input type="checkbox" checked={item.included} onChange={e => updateItem(index, { included: e.target.checked })}/>Business</label>
-        <label>Description<input required value={item.description} maxLength={300} onChange={e => updateItem(index, { description: e.target.value })}/></label>
-        <label>Line amount<input required type="number" step="0.01" value={item.amount} onChange={e => updateItem(index, { amount: e.target.value })}/></label>
-        <button type="button" className="button secondary" onClick={() => { setLineItems(items => items.filter((_, i) => i !== index)); setItemsReviewed(false) }}>Remove</button>
-      </div>)}
-      <button type="button" className="button secondary" onClick={() => { setLineItems(items => [...items, { description: '', amount: '', included: true }]); setItemsReviewed(false) }}>Add item / tax / discount</button>
-      <label>Original receipt total<input type="number" min="0" step="0.01" value={receiptTotal} onChange={e => setReceiptTotal(e.target.value)}/></label>
-      {lineItems.length > 0 && <><p>All extracted lines: {(lineItems.reduce((sum, item) => sum + Math.round(Number(item.amount || 0) * 100), 0) / 100).toFixed(2)} {form.currency}. Compare with the original receipt total.</p><p><strong>Business amount to save: {businessTotal} {form.currency}</strong></p><p>Adjust the tax row to the business portion when excluding personal purchases. Enter only business HST below.</p><label className="receipt-item-check"><input required type="checkbox" checked={itemsReviewed} onChange={e => setItemsReviewed(e.target.checked)}/>I checked all items, discounts and business tax against the original.</label></>}
+    <section>
+      {itemMessage && <p>{itemMessage}</p>}
+      <label>Original receipt total<input type="number" min="0" step="0.01" value={receiptTotal} onChange={e => { setReceiptTotal(e.target.value); setItemsReviewed(false) }}/></label>
+      <ReceiptItems review={review} onChange={next => {
+        setReview(next)
+        if (!next.items.length) setForm(current => ({ ...current, amount: '0.00', hst_amount: '0.00' }))
+      }} currency={form.currency} original={receiptTotal} reviewed={itemsReviewed} onReview={setItemsReviewed}/>
     </section>
     <label>Business / industry type<select name="business_activity" value={form.business_activity} onChange={e => setForm({ ...form, business_activity: e.target.value })}>{BUSINESS_ACTIVITIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
 
@@ -544,7 +549,7 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
             <input name="amount" min="0" step="0.01" type="number" placeholder="0.00" value={lineItems.length ? businessTotal : form.amount} readOnly={lineItems.length > 0} onChange={e => setForm({ ...form, amount: e.target.value })}/>
           </label>
         </div>
-        <label>HST amount (included in total) {detectedFields.hst_amount != null && <small>Detected from receipt?please review</small>}<input name="hst_amount" type="number" min="0" max={lineItems.length ? businessTotal : form.amount === '' ? undefined : form.amount} step="0.01" value={form.hst_amount} onChange={e => setForm({ ...form, hst_amount: e.target.value })} placeholder="Not recorded"/><small>Enter the HST shown on the receipt, or 0 if none was charged. Leave blank if unknown.</small></label>
+        {!lineItems.length && <label>HST amount (included in total) {detectedFields.hst_amount != null && <small>Detected from receipt, please review</small>}<input name="hst_amount" type="number" min="0" max={lineItems.length ? businessTotal : form.amount === '' ? undefined : form.amount} step="0.01" value={form.hst_amount} onChange={e => setForm({ ...form, hst_amount: e.target.value })} placeholder="Not recorded"/><small>Enter the HST shown on the receipt, or 0 if none was charged. Leave blank if unknown.</small></label>}
         <label>
           Vendor {detectedFields.vendor && <span style={{ color: '#21a977', fontWeight: 'normal', fontSize: '10px' }}>(✨ Auto-detected)</span>}
           <input name="vendor" value={form.vendor} placeholder="e.g. Petro-Canada" onChange={e => setForm({ ...form, vendor: e.target.value })}/>
@@ -558,7 +563,7 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
 
     <footer>
       <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
-      <button className="button" disabled={busy || previewing || !hasUpload || (lineItems.length > 0 && !itemsReviewed)}>
+      <button className="button" disabled={busy || previewing || !hasUpload || (lineItems.length > 0 && (!itemsReviewed || Number(subtotal) < 0))}>
         {busy ? 'Uploading…' : previewing ? 'Reading…' : `Confirm & upload ${'receipt'}`}
       </button>
     </footer>
@@ -688,7 +693,7 @@ export default function App() {
     if (failures.length) flash(`${failures.length} receipt${failures.length > 1 ? 's' : ''} could not be queued. ${failures[0]}`, 'error')
     if (Array.from(selectedFiles || []).length > 20) flash('Only the first 20 receipts were queued. Upload the remaining files as another batch.', 'error')
   }
-  const uploadDocument = async (form, previewJobId) => { try { await api(previewJobId ? `/receipts/from-preview/${previewJobId}` : '/receipts', { method: 'POST', body: form }); if (previewJobId) setReceiptJobs(current => current.filter(job => job.job_id !== previewJobId)); setModal(null); flash('Upload saved with the reviewed OCR details.'); await load(true) } catch (e) { flash(e.message, 'error') } }
+  const uploadDocument = async (form, previewJobId) => { try { const saved = await api(previewJobId ? `/receipts/from-preview/${previewJobId}` : '/receipts', { method: 'POST', body: form }); if (previewJobId) setReceiptJobs(current => current.filter(job => job.job_id !== previewJobId)); setModal(null); flash(saved.onedrive_pending ? 'Receipt saved and queued for OneDrive.' : 'Receipt saved to OneDrive.'); await load(true) } catch (e) { flash(e.message, 'error') } }
   const removeReceipt = async (item) => { if (!confirm(`Delete ${item.filename}?`)) return; try { await api(`/receipts/${item.id}`, { method: 'DELETE' }); flash('Document deleted.'); await load() } catch (e) { flash(e.message, 'error') } }
   const removeUser = async (user) => { if (!confirm(`Delete ${user.full_name}? This action disables their access.`)) return; try { await api(`/configuration/users/${user.id}`, { method: 'DELETE' }); flash('User deleted.'); await load() } catch (e) { flash(e.message, 'error') } }
   const logout = async () => { try { await api('/auth/logout', { method: 'POST' }) } finally { setReceiptJobs([]); setSession(null) } }
@@ -712,7 +717,7 @@ export default function App() {
       {view === 'users' && <section><div className="section-head"><div><h2>People with access</h2><p>Manage accounts, roles, and activation status.</p></div>{can('CONFIG_USERS_CREATE') && <button className="button" onClick={() => setModal({ type: 'user' })}>+ Add user</button>}</div><div className="toolbar"><input name="user_search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search users…"/><span>{filteredUsers.length} users</span></div><div className="table-wrap"><table><thead><tr><th>User</th><th>Roles</th><th>Status</th><th/></tr></thead><tbody>{filteredUsers.map(u => <tr key={u.id}><td><div className="person"><div className="avatar soft">{initials(u.full_name)}</div><div><strong>{u.full_name}</strong><span>{u.email}</span></div></div></td><td>{u.is_super_admin ? <span className="tag purple">Super admin</span> : u.role_ids?.length ? <span className="tag">{u.role_ids.length} role{u.role_ids.length > 1 ? 's' : ''}</span> : <span className="dim">No role</span>}</td><td><span className={`status ${u.is_active ? 'on' : 'off'}`}>{u.is_active ? 'Active' : 'Inactive'}</span></td><td className="actions">{can('CONFIG_USERS_UPDATE') && <button onClick={() => setModal({ type: 'user', user: u })}>Edit</button>}{can('CONFIG_USERS_DELETE') && u.id !== session.user.id && <button className="danger-link" onClick={() => removeUser(u)}>Delete</button>}</td></tr>)}</tbody></table>{!filteredUsers.length && <Empty text="No users match your search."/>}</div></section>}
       {view === 'roles' && <section><div className="section-head"><div><h2>Roles & permissions</h2><p>Group permissions into reusable access profiles.</p></div>{can('CONFIG_ROLES_CREATE') && <button className="button" onClick={() => setModal({ type: 'role' })}>+ New role</button>}</div><div className="card-grid">{roles.map(r => <article className="role-card" key={r.id}><div className="role-icon">◇</div><div className="role-title"><h3>{r.name}</h3><span className={`status ${r.is_active ? 'on' : 'off'}`}>{r.is_active ? 'Active' : 'Inactive'}</span></div><code>{r.code}</code><p>{r.permissions?.length || 0} permissions assigned</p><div className="chips">{r.permissions?.slice(0, 3).map(p => <span key={p}>{p.replaceAll('_', ' ').toLowerCase()}</span>)}{r.permissions?.length > 3 && <span>+{r.permissions.length - 3} more</span>}</div>{can('CONFIG_ROLES_UPDATE') && <button className="text-button" onClick={() => setModal({ type: 'role', role: r })}>Edit role →</button>}</article>)}{!roles.length && <Empty text="No roles have been created."/>}</div></section>}
       {view === 'vending' && (can('RECEIPTS_READ') ? <VendingMachines can={can} Modal={Modal}/> : <Empty text="You do not have permission to view vending machines."/>)}
-      {view === 'receipts' && (can('RECEIPTS_READ') ? <ReceiptsView items={receipts} previews={receiptJobs} can={can} isAdmin={session.user.is_super_admin} DropZone={DropZone} Modal={Modal} onUpload={() => setModal({type:'upload', documentType:'receipt'})} onFiles={startBackgroundReceipts} onReview={backgroundJob => setModal({type:'upload', documentType:'receipt', backgroundJob})} onDelete={removeReceipt} onRefresh={() => load(true)}/> : <Empty text="You do not have permission to view receipts."/>)}
+      {view === 'receipts' && (can('RECEIPTS_READ') ? <ReceiptsView items={receipts} onReceipts={setReceipts} previews={receiptJobs} can={can} isAdmin={session.user.is_super_admin} DropZone={DropZone} Modal={Modal} onUpload={() => setModal({type:'upload', documentType:'receipt'})} onFiles={startBackgroundReceipts} onReview={backgroundJob => setModal({type:'upload', documentType:'receipt', backgroundJob})} onDelete={removeReceipt} onRefresh={() => load(true)}/> : <Empty text="You do not have permission to view receipts."/>)}
       {view === 'gas' && can('RECEIPTS_READ') && <GasVehicles vehicles={vehicles} receipts={receipts.filter(item => item.category === 'gas' && item.vehicle_id)} canCreate={can('RECEIPTS_CREATE')} canDelete={can('RECEIPTS_DELETE')} onRefresh={async () => setVehicles(await api('/vehicles'))} onAddReceipt={() => setModal({type:'upload', documentType:'gas-receipt'})}/>}
       {view === 'reports' && can('RECEIPTS_READ') && <Reports summary={summary} year={reportYear} setYear={setReportYear} receipts={receipts} activity={reportActivity} setActivity={setReportActivity}/>}
       {view === 'audit' && <section><div className="section-head"><div><h2>Audit log</h2><p>A chronological record of administrative activity.</p></div><button className="button secondary" onClick={() => api('/audit-logs?limit=100').then(setLogs)}>Refresh</button></div><div className="table-wrap"><table><thead><tr><th>Event</th><th>Resource</th><th>Actor</th><th>Date & time</th></tr></thead><tbody>{logs.map(log => <tr key={log.id}><td><strong>{log.action?.replaceAll('_', ' ') || 'EVENT'}</strong></td><td>{log.resource_type || '—'} <span className="dim">{log.resource_id?.slice?.(0, 8)}</span></td><td className="mono">{log.actor_id?.slice?.(0, 8) || 'System'}</td><td>{fmtDate(log.created_at)}</td></tr>)}</tbody></table>{!logs.length && <Empty text="No audit activity to show."/>}</div></section>}
