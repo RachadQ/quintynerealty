@@ -6,30 +6,31 @@
 - L12 `API_URL`
 - L17 `getCsrfToken`
 - L31 `sanitizeExternalUrls`
-- L45 `api`
+- L46 `sendUpload`
+- L65 `api`
 
 ## `src/App.jsx`
 
-- L12 `NAV`
-- L24 `ALL_PERMISSIONS`
-- L30 `initials`
-- L31 `fmtDate`
-- L37 `loadGoogleIdentityScript`
-- L53 `initializeGoogleIdentity`
-- L64 `Login`
-- L126 `Modal`
-- L135 `UserForm`
-- L149 `RoleForm`
-- L161 `CATEGORIES`
-- L166 `DropZone`
-- L293 `UploadForm`
-- L578 `App`
-- L743 `Reports`
-- L755 `categoryLabel`
-- L756 `money`
-- L758 `canFrom`
-- L759 `Empty`
-- L760 `Overview`
+- L13 `NAV`
+- L25 `ALL_PERMISSIONS`
+- L31 `initials`
+- L32 `fmtDate`
+- L38 `loadGoogleIdentityScript`
+- L54 `initializeGoogleIdentity`
+- L65 `Login`
+- L127 `Modal`
+- L136 `UserForm`
+- L150 `RoleForm`
+- L162 `CATEGORIES`
+- L167 `DropZone`
+- L294 `UploadForm`
+- L576 `App`
+- L742 `Reports`
+- L754 `categoryLabel`
+- L755 `money`
+- L757 `canFrom`
+- L758 `Empty`
+- L759 `Overview`
 
 ## `src/businessActivities.js`
 
@@ -39,8 +40,8 @@
 
 ## `src/GasVehicles.jsx`
 
-- L6 `vehicleCatalogCache`
-- L7 `GasVehicles`
+- L7 `vehicleCatalogCache`
+- L8 `GasVehicles`
 
 ## `src/googleMaps.js`
 
@@ -76,21 +77,23 @@ Search this file directly for the relevant selector or entry point.
 
 ## `src/ReceiptItems.jsx`
 
-- L3 `ReceiptItems`
+- L6 `pending`
+- L8 `waitForReview`
+- L12 `ReceiptItems`
 
 ## `src/receiptMath.js`
 
 - L1 `reviewReceipt`
-- L17 `totals`
-- L31 `itemPayload`
+- L10 `totals`
+- L24 `itemPayload`
 
 ## `src/ReceiptsView.jsx`
 
-- L7 `money`
-- L8 `date`
-- L9 `category`
-- L11 `ReceiptsView`
-- L90 `ReceiptDetails`
+- L8 `money`
+- L9 `date`
+- L10 `category`
+- L12 `ReceiptsView`
+- L105 `ReceiptDetails`
 
 ## `src/session.js`
 
@@ -105,3 +108,10 @@ Search this file directly for the relevant selector or entry point.
 
 - L5 `resolvePoint`
 - L14 `useTripRoute`
+
+## `src/ReceiptProgress.jsx`
+
+- L4 `labels`
+- L16 `LoadingIndicator`
+- L20 `ReceiptProgress`
+- L46 `useReceiptProgress`

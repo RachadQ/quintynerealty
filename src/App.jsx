@@ -1,4 +1,5 @@
-import ReceiptItems from './ReceiptItems'
+import { LoadingIndicator, ReceiptProgress, useReceiptProgress } from './ReceiptProgress.jsx'
+import ReceiptItems, { waitForReview } from './ReceiptItems'
 import { reviewReceipt, totals, itemPayload } from './receiptMath'
 import ReceiptsView from './ReceiptsView.jsx'
 import { BUSINESS_ACTIVITIES } from './businessActivities.js'
@@ -290,7 +291,7 @@ export function DropZone({
   )
 }
 
-function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicles = [], forceGas = false }) {
+function UploadForm({ jobs, setReceiptJobs, type, onSave, onClose, onFiles, backgroundJob, vehicles = [], forceGas = false }) {
   const restored = backgroundJob?.preview || {}
   const [previewId, setPreviewId] = useState(backgroundJob?.job_id)
   const [form, setForm] = useState({
@@ -308,7 +309,8 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
     fuel_litres: restored.suggested_fuel_litres || restored.suggested_litres || '',
     ocr_text_override: restored.ocr_text || '',
   })
-  const [review, setReview] = useState(() => reviewReceipt(restored))
+  const [review, setReview] = useState(() => backgroundJob?.review_draft || reviewReceipt(restored))
+  const draftPath = previewId && `/receipts/preview/${previewId}/review`
   const lineItems = review.items
   const [receiptTotal, setReceiptTotal] = useState(restored.suggested_amount ?? '')
   const [itemMessage, setItemMessage] = useState(restored.item_review_message || '')
@@ -322,9 +324,10 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
   const [ocrMessage, setOcrMessage] = useState(backgroundJob?.status === 'completed' ? 'OCR is ready. Review the fields before confirming.' : backgroundJob?.error || '')
   const [previewReady, setPreviewReady] = useState(['completed', 'failed'].includes(backgroundJob?.status))
   const [detectedFields, setDetectedFields] = useState({})
-  const previewRequest = useRef(0)
+  const [batch, setBatch] = useState([])
+  const [savePercent, setSavePercent] = useState(null)
 
-  useEffect(() => () => { previewRequest.current += 1 }, [])
+
   useEffect(() => {
     if (!file || !String(file.type || '').startsWith('image/')) return undefined
     const objectUrl = URL.createObjectURL(file)
@@ -358,21 +361,7 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
     if (!selectedList || selectedList.length === 0) return
     const filesArray = Array.from(selectedList)
     const primaryFile = filesArray[0]
-    const remainingFiles = filesArray.slice(1)
-
-    // Queue any additional files in the background
-    for (const extraFile of remainingFiles) {
-      const extraData = new FormData()
-      extraData.append('file', extraFile)
-      extraData.append('document_type', type)
-      api('/receipts/preview', { method: 'POST', body: extraData })
-        .then(queued => {
-          if (onJobQueued) onJobQueued({ ...queued, documentType: type, file: extraFile, filename: extraFile.name })
-        })
-        .catch(() => {})
-    }
-
-    const requestId = ++previewRequest.current
+    setBatch(filesArray.slice(0, 20))
     setPreviewImageFailed(false)
     setReview(reviewReceipt({}))
     setItemsReviewed(false)
@@ -383,73 +372,74 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
     setPreviewUrl('')
     setPreviewing(true)
     setPreviewReady(false)
-    setOcrMessage(filesArray.length > 1 ? `Queued ${filesArray.length} ${'receipts'}! Reading first…` : `Reading ${'receipt'} and extracting details…`)
-
-    const data = new FormData()
-    data.append('file', primaryFile)
-    data.append('document_type', type)
-    try {
-      const queued = await api('/receipts/preview', { method: 'POST', body: data })
-      onJobQueued?.({ ...queued, documentType: type, file: primaryFile, filename: primaryFile.name, mime_type: primaryFile.type })
-      if (requestId !== previewRequest.current) return
-      setPreviewId(queued.job_id)
-      let job = queued
-      let attempts = 0
-      while (requestId === previewRequest.current && ['queued', 'processing'].includes(job.status) && attempts < 300) {
-        attempts += 1
-        setOcrMessage(job.status === 'processing' ? `Reading ${'receipt'} in the background…` : 'Processing OCR…')
-        await new Promise(resolve => setTimeout(resolve, 800))
-        job = await api(`/receipts/preview/${queued.job_id}`)
-      }
-      if (requestId !== previewRequest.current) return
-      if (['queued', 'processing'].includes(job.status)) throw new Error('OCR preview timed out.')
-      if (job.status === 'failed') throw new Error(job.error || 'OCR preview failed')
-      const result = job.preview || {}
-      setReview(reviewReceipt(result))
-      setItemsReviewed(false)
-      setReceiptTotal(result.suggested_amount ?? '')
-      setItemMessage(result.item_review_message || '')
-      const extractedLitres = result.suggested_fuel_litres || result.suggested_litres || ''
-      const isGas = forceGas || result.suggested_category === 'gas'
-
-      setDetectedFields({
-        vendor: result.suggested_vendor,
-        amount: result.suggested_amount,
-        hst_amount: result.suggested_hst_amount,
-        fuel_litres: extractedLitres,
-        category: result.suggested_category,
-      })
-
-      setForm(current => ({
-        ...current,
-        ocr_text_override: result.ocr_text || '',
-        vendor: current.vendor || result.suggested_vendor || '',
-        amount: current.amount || result.suggested_amount || '',
-        hst_amount: current.hst_amount !== '' ? current.hst_amount : (result.suggested_hst_amount ?? ''),
-        incurred_at: result.suggested_date || current.incurred_at,
-        category: isGas ? 'gas' : (result.suggested_category || current.category),
-        currency: (result.suggested_currency && result.suggested_currency !== 'CHF') ? result.suggested_currency : (current.currency || 'CAD'),
-        fuel_litres: current.fuel_litres || extractedLitres,
-        transaction_type: result.suggested_transaction_type || current.transaction_type,
-      }))
-      setPreviewReady(true)
-      const successMsg = extractedLitres
-        ? `OCR extracted successfully (${extractedLitres} L detected). Review fields below.`
-        : (result.ocr_text ? 'OCR extracted successfully. Review fields below.' : 'OCR finished with no detected text. You can enter details manually.')
-      setOcrMessage(result.message || successMsg)
-    } catch (error) {
-      if (requestId === previewRequest.current) {
-        setPreviewReady(true)
-        setOcrMessage(`${error.message} You can enter details manually.`)
-      }
-    } finally {
-      if (requestId === previewRequest.current) setPreviewing(false)
-    }
+    setOcrMessage('')
+    onFiles(filesArray)
   }
+
+  const primary = batch.length ? jobs.find(row => row.file === batch[0]) : undefined
+  const job = primary || jobs.find(item => item.job_id === previewId)
+  useEffect(() => {
+    if (!previewing) return
+    if (job && !['waiting', 'uploading', 'storing', 'upload_failed'].includes(job.status)) setPreviewId(job.job_id)
+    if (job?.status === 'upload_failed') {
+      setPreviewing(false)
+      setPreviewReady(true)
+      setOcrMessage(job.error + ' You can still enter the details and upload manually.')
+      return
+    }
+    if (!previewId && !job && !batch.length) return
+    if (!job) {
+      setPreviewId(undefined)
+      setPreviewing(false)
+      setOcrMessage('Preview expired. Select the file again or enter details manually.')
+      return
+    }
+    if (!['completed', 'failed'].includes(job.status)) return
+    setPreviewing(false)
+    if (job.status === 'failed') {
+      setPreviewReady(true)
+      setOcrMessage(job.error || 'Enter details manually.')
+      return
+    }
+    const result = job.preview || {}
+    setReview(current => job.review_draft || ({ ...reviewReceipt(result), rate: current.rate }))
+    setItemsReviewed(false)
+    setReceiptTotal(result.suggested_amount ?? '')
+    setItemMessage(result.item_review_message || '')
+    const extractedLitres = result.suggested_fuel_litres || result.suggested_litres || ''
+    const isGas = forceGas || result.suggested_category === 'gas'
+
+    setDetectedFields({
+      vendor: result.suggested_vendor,
+      amount: result.suggested_amount,
+      hst_amount: result.suggested_hst_amount,
+      fuel_litres: extractedLitres,
+      category: result.suggested_category,
+    })
+
+    setForm(current => ({
+      ...current,
+      ocr_text_override: result.ocr_text || '',
+      vendor: current.vendor || result.suggested_vendor || '',
+      amount: current.amount || result.suggested_amount || '',
+      hst_amount: current.hst_amount !== '' ? current.hst_amount : (result.suggested_hst_amount ?? ''),
+      incurred_at: result.suggested_date || current.incurred_at,
+      category: isGas ? 'gas' : (result.suggested_category || current.category),
+      currency: (result.suggested_currency && result.suggested_currency !== 'CHF') ? result.suggested_currency : (current.currency || 'CAD'),
+      fuel_litres: current.fuel_litres || extractedLitres,
+      transaction_type: result.suggested_transaction_type || current.transaction_type,
+    }))
+    setPreviewReady(true)
+    const successMsg = extractedLitres
+      ? `OCR extracted successfully (${extractedLitres} L detected). Review fields below.`
+      : (result.ocr_text ? 'OCR extracted successfully. Review fields below.' : 'OCR finished with no detected text. You can enter details manually.')
+    setOcrMessage(result.message || successMsg)
+  }, [job, previewId, previewing, forceGas, batch])
 
   const submit = async (event) => {
     event.preventDefault()
     setBusy(true)
+    setSavePercent(null)
     const data = new FormData()
     Object.entries(form).forEach(([key, value]) => (value !== '' || key === 'ocr_text_override') && data.append(key, value))
     if (form.category !== 'gas') {
@@ -466,7 +456,8 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
     if (receiptTotal !== '') data.set('receipt_total', receiptTotal)
     if (file && !previewId) data.append('file', file)
     try {
-      await onSave(data, previewId)
+      await waitForReview(draftPath)?.catch(() => {})
+      await onSave(data, previewId, setSavePercent, file)
     } finally {
       setBusy(false)
     }
@@ -487,8 +478,13 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
       onFilesSelected={selectFiles}
     />
 
-    {hasUpload && <div className={`ocr-state ${previewing ? 'working' : ''}`}><i/>{ocrMessage}</div>}
+    {busy && <div role="status" className="ocr-state working"><LoadingIndicator/>{savePercent != null && savePercent < 100 ? 'Uploading ' + savePercent + '%' : 'Saving receipt and checking storage...'}</div>}
+    {hasUpload && !busy && <div className={`ocr-state ${previewing ? 'working' : ''}`}><i/>{previewing ? <ReceiptProgress job={job || { status: 'uploading' }}/> : ocrMessage}</div>}
 
+    {batch.length > 1 && <section className="upload-batch"><strong>Other receipts in this batch</strong>
+      {jobs.filter(row => row.file && batch.slice(1).includes(row.file)).map(row =>
+        <div key={row.job_id}><strong>{row.filename}</strong><ReceiptProgress job={row}/></div>)}
+    </section>}
     {hasUpload && (
       <details className="ocr-details-toggle" open>
         <summary className="ocr-toggle-summary">
@@ -521,10 +517,12 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
     <section>
       {itemMessage && <p>{itemMessage}</p>}
       <label>Original receipt total<input type="number" min="0" step="0.01" value={receiptTotal} onChange={e => { setReceiptTotal(e.target.value); setItemsReviewed(false) }}/></label>
-      <ReceiptItems review={review} onChange={next => {
+      {!previewing && <ReceiptItems draftPath={draftPath}
+        onDraft={draft => setReceiptJobs(rows => rows.map(row => row.job_id === previewId ? { ...row, review_draft: draft } : row))}
+        review={review} onChange={next => {
         setReview(next)
         if (!next.items.length) setForm(current => ({ ...current, amount: '0.00', hst_amount: '0.00' }))
-      }} currency={form.currency} original={receiptTotal} reviewed={itemsReviewed} onReview={setItemsReviewed}/>
+      }} currency={form.currency} original={receiptTotal} reviewed={itemsReviewed} onReview={setItemsReviewed}/> }
     </section>
     <label>Business / industry type<select name="business_activity" value={form.business_activity} onChange={e => setForm({ ...form, business_activity: e.target.value })}>{BUSINESS_ACTIVITIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
 
@@ -568,7 +566,7 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
     <footer>
       <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
       <button className="button" disabled={busy || previewing || !hasUpload || (lineItems.length > 0 && (!itemsReviewed || Number(subtotal) < 0))}>
-        {busy ? 'Uploading…' : previewing ? 'Reading…' : `Confirm & upload ${'receipt'}`}
+        {busy ? <><LoadingIndicator/>{savePercent == null || savePercent === 100 ? 'Saving receipt...' : 'Uploading ' + savePercent + '%'}</> : previewing ? <><LoadingIndicator/>Processing receipt...</> : 'Confirm & upload'}
       </button>
     </footer>
   </form>
@@ -614,7 +612,10 @@ export default function App() {
       if (canFrom(bootstrap, 'RECEIPTS_CREATE')) {
         try {
           const savedJobs = await api('/receipts/preview-jobs')
-          setReceiptJobs(current => savedJobs.map(job => ({ ...job, file: current.find(item => item.job_id === job.job_id)?.file })))
+          setReceiptJobs(current => [
+            ...current.filter(row => ['waiting', 'uploading', 'storing', 'upload_failed'].includes(row.status) || (row.file && ['queued', 'processing'].includes(row.status) && !savedJobs.some(job => job.job_id === row.job_id))),
+            ...savedJobs.map(job => ({ ...job, file: current.find(row => row.job_id === job.job_id)?.file })),
+          ])
         } catch {
           dataUnavailable = true
         }
@@ -660,46 +661,44 @@ export default function App() {
 
   useEffect(() => { load() }, [load])
   useEffect(() => { if (!session) return; const timer = setInterval(() => api('/auth/heartbeat', { method: 'POST' }).catch(() => setSession(null)), 10 * 60 * 1000); return () => clearInterval(timer) }, [session])
-  useEffect(() => {
-    const active = receiptJobs.filter(job => ['queued', 'processing'].includes(job.status))
-    if (!active.length) return undefined
-    const timer = setTimeout(async () => {
-      const updates = await Promise.all(active.map(async job => {
-        try { return await api(`/receipts/preview/${job.job_id}`) } catch (error) { return error.status === 404 ? { job_id: job.job_id, status: 'failed', error: 'Preview expired. Open it to enter the details manually.' } : null }
-      }))
-      setReceiptJobs(current => current.map(job => {
-        const update = updates.find(item => item?.job_id === job.job_id)
-        return update ? { ...job, ...update, preview: update.preview || job.preview } : job
-      }))
-    }, 1000)
-    return () => clearTimeout(timer)
-  }, [receiptJobs])
+  useReceiptProgress(receiptJobs, setReceiptJobs)
   const filteredUsers = useMemo(() => users.filter(u => `${u.full_name} ${u.email}`.toLowerCase().includes(query.toLowerCase())), [users, query])
   const flash = (text, type = 'success') => { setNotice({ text, type }); setTimeout(() => setNotice(null), 3500) }
   const saveUser = async (form) => { try { if (modal.user) await api(`/configuration/users/${modal.user.id}`, { method: 'PATCH', body: JSON.stringify(form) }); else await api('/configuration/users', { method: 'POST', body: JSON.stringify(form) }); setModal(null); flash('User saved successfully.'); const u = await api('/configuration/users'); setUsers(u) } catch (e) { flash(e.message, 'error') } }
   const saveRole = async (form) => { try { if (modal.role) { const { code, ...body } = form; await api(`/configuration/roles/${modal.role.id}`, { method: 'PATCH', body: JSON.stringify(body) }) } else await api('/configuration/roles', { method: 'POST', body: JSON.stringify(form) }); setModal(null); flash('Role saved successfully.'); const r = await api('/configuration/roles'); setRoles(r) } catch (e) { flash(e.message, 'error') } }
-  const queueReceiptJob = job => setReceiptJobs(current => [
-    ...current.filter(item => item.job_id !== job.job_id), job,
-  ])
-  const startBackgroundReceipts = async (selectedFiles) => {
+  const startBackgroundReceipts = async selectedFiles => {
     const files = Array.from(selectedFiles || []).slice(0, 20)
     if (!files.length) return
-    let queuedCount = 0; const failures = []
-    for (let index = 0; index < files.length; index += 3) {
-      await Promise.all(files.slice(index, index + 3).map(async file => {
-        const data = new FormData(); data.append('file', file); data.append('document_type', 'receipt')
+    let queuedCount = 0
+    const failures = []
+    const uploads = files.map(file => ({ job_id: crypto.randomUUID(), file, filename: file.name, status: 'waiting' }))
+    setReceiptJobs(current => [...current.filter(row => !files.includes(row.file)), ...uploads])
+    for (let index = 0; index < uploads.length; index += 3) {
+      await Promise.all(uploads.slice(index, index + 3).map(async upload => {
+        const update = patch => setReceiptJobs(current => current.map(row =>
+          row.job_id === upload.job_id ? { ...row, ...patch } : row))
+        const data = new FormData()
+        data.append('file', upload.file)
+        data.append('document_type', 'receipt')
+        update({ status: 'uploading' })
         try {
-          const queued = await api('/receipts/preview', { method: 'POST', body: data })
-          queueReceiptJob({ ...queued, documentType: 'receipt', file, filename: file.name, mime_type: file.type })
+          const queued = await api('/receipts/preview', {
+            method: 'POST', body: data,
+            onUploadProgress: percent => update({ percent, status: percent === 100 ? 'storing' : 'uploading' }),
+          })
+          update({ ...queued, documentType: 'receipt', mime_type: upload.file.type })
           queuedCount += 1
-        } catch (error) { failures.push(`${file.name}: ${error.message}`) }
+        } catch (error) {
+          update({ status: 'upload_failed', error: error.message })
+          failures.push(upload.filename + ': ' + error.message)
+        }
       }))
     }
     if (queuedCount) flash(`${queuedCount} receipt${queuedCount > 1 ? 's' : ''} uploaded. OCR is running in the background.`)
     if (failures.length) flash(`${failures.length} receipt${failures.length > 1 ? 's' : ''} could not be queued. ${failures[0]}`, 'error')
     if (Array.from(selectedFiles || []).length > 20) flash('Only the first 20 receipts were queued. Upload the remaining files as another batch.', 'error')
   }
-  const uploadDocument = async (form, previewJobId) => { try { const saved = await api(previewJobId ? `/receipts/from-preview/${previewJobId}` : '/receipts', { method: 'POST', body: form }); if (previewJobId) setReceiptJobs(current => current.filter(job => job.job_id !== previewJobId)); setModal(null); flash(saved.onedrive_pending ? 'Receipt saved and queued for OneDrive.' : 'Receipt saved to OneDrive.'); await load(true) } catch (e) { flash(e.message, 'error') } }
+  const uploadDocument = async (form, previewJobId, onUploadProgress, file) => { try { const saved = await api(previewJobId ? `/receipts/from-preview/${previewJobId}` : '/receipts', { method: 'POST', body: form, onUploadProgress }); setReceiptJobs(current => current.filter(job => previewJobId ? job.job_id !== previewJobId : job.file !== file)); setModal(null); flash(saved.onedrive_pending ? 'Receipt saved and queued for OneDrive.' : 'Receipt saved to OneDrive.'); await load(true) } catch (e) { flash(e.message, 'error') } }
   const removeReceipt = async (item) => { if (!confirm(`Delete ${item.filename}?`)) return; try { await api(`/receipts/${item.id}`, { method: 'DELETE' }); flash('Document deleted.'); await load() } catch (e) { flash(e.message, 'error') } }
   const removeUser = async (user) => { if (!confirm(`Delete ${user.full_name}? This action disables their access.`)) return; try { await api(`/configuration/users/${user.id}`, { method: 'DELETE' }); flash('User deleted.'); await load() } catch (e) { flash(e.message, 'error') } }
   const logout = async () => { try { await api('/auth/logout', { method: 'POST' }) } finally { setReceiptJobs([]); setSession(null) } }
@@ -708,7 +707,7 @@ export default function App() {
   if (!session?.user) return <Login onSignedIn={finishGoogleSignIn} onDevLogin={load} error={notice?.type === 'error' ? notice.text : null} />
 
   const changeView = (next) => { setView(next); setMobileMenu(false); window.scrollTo({ top: 0, behavior: 'smooth' }) }
-  const activeJobCount = receiptJobs.filter(job => ['queued', 'processing'].includes(job.status)).length
+  const activeJobCount = receiptJobs.filter(job => ['waiting', 'uploading', 'storing', 'queued', 'processing', 'confirming'].includes(job.status)).length
   return <div className="shell">
     <aside>
       <div className="brand"><img className="brand-logo small" src={companyLogo} alt="Quintyne Realty inc"/><div><strong>Quintyne Realty inc</strong><span>Administration</span></div></div>
@@ -723,7 +722,7 @@ export default function App() {
       {view === 'users' && <section><div className="section-head"><div><h2>People with access</h2><p>Manage accounts, roles, and activation status.</p></div>{can('CONFIG_USERS_CREATE') && <button className="button" onClick={() => setModal({ type: 'user' })}>+ Add user</button>}</div><div className="toolbar"><input name="user_search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search users…"/><span>{filteredUsers.length} users</span></div><div className="table-wrap"><table><thead><tr><th>User</th><th>Roles</th><th>Status</th><th/></tr></thead><tbody>{filteredUsers.map(u => <tr key={u.id}><td><div className="person"><div className="avatar soft">{initials(u.full_name)}</div><div><strong>{u.full_name}</strong><span>{u.email}</span></div></div></td><td>{u.is_super_admin ? <span className="tag purple">Super admin</span> : u.role_ids?.length ? <span className="tag">{u.role_ids.length} role{u.role_ids.length > 1 ? 's' : ''}</span> : <span className="dim">No role</span>}</td><td><span className={`status ${u.is_active ? 'on' : 'off'}`}>{u.is_active ? 'Active' : 'Inactive'}</span></td><td className="actions">{can('CONFIG_USERS_UPDATE') && <button onClick={() => setModal({ type: 'user', user: u })}>Edit</button>}{can('CONFIG_USERS_DELETE') && u.id !== session.user.id && <button className="danger-link" onClick={() => removeUser(u)}>Delete</button>}</td></tr>)}</tbody></table>{!filteredUsers.length && <Empty text="No users match your search."/>}</div></section>}
       {view === 'roles' && <section><div className="section-head"><div><h2>Roles & permissions</h2><p>Group permissions into reusable access profiles.</p></div>{can('CONFIG_ROLES_CREATE') && <button className="button" onClick={() => setModal({ type: 'role' })}>+ New role</button>}</div><div className="card-grid">{roles.map(r => <article className="role-card" key={r.id}><div className="role-icon">◇</div><div className="role-title"><h3>{r.name}</h3><span className={`status ${r.is_active ? 'on' : 'off'}`}>{r.is_active ? 'Active' : 'Inactive'}</span></div><code>{r.code}</code><p>{r.permissions?.length || 0} permissions assigned</p><div className="chips">{r.permissions?.slice(0, 3).map(p => <span key={p}>{p.replaceAll('_', ' ').toLowerCase()}</span>)}{r.permissions?.length > 3 && <span>+{r.permissions.length - 3} more</span>}</div>{can('CONFIG_ROLES_UPDATE') && <button className="text-button" onClick={() => setModal({ type: 'role', role: r })}>Edit role →</button>}</article>)}{!roles.length && <Empty text="No roles have been created."/>}</div></section>}
       {view === 'vending' && (can('RECEIPTS_READ') ? <VendingMachines can={can} Modal={Modal}/> : <Empty text="You do not have permission to view vending machines."/>)}
-      {view === 'receipts' && (can('RECEIPTS_READ') ? <ReceiptsView items={receipts} onReceipts={setReceipts} previews={receiptJobs} can={can} isAdmin={session.user.is_super_admin} DropZone={DropZone} Modal={Modal} onUpload={() => setModal({type:'upload', documentType:'receipt'})} onFiles={startBackgroundReceipts} onReview={backgroundJob => setModal({type:'upload', documentType:'receipt', backgroundJob})} onDelete={removeReceipt} onRefresh={() => load(true)}/> : <Empty text="You do not have permission to view receipts."/>)}
+      {view === 'receipts' && (can('RECEIPTS_READ') ? <ReceiptsView items={receipts} onReceipts={setReceipts} previews={receiptJobs} onDismiss={id => setReceiptJobs(rows => rows.filter(row => row.job_id !== id))} can={can} isAdmin={session.user.is_super_admin} DropZone={DropZone} Modal={Modal} onUpload={() => setModal({type:'upload', documentType:'receipt'})} onFiles={startBackgroundReceipts} onReview={backgroundJob => setModal({type:'upload', documentType:'receipt', backgroundJob})} onDelete={removeReceipt} onRefresh={() => load(true)}/> : <Empty text="You do not have permission to view receipts."/>)}
       {view === 'gas' && can('RECEIPTS_READ') && <GasVehicles vehicles={vehicles} receipts={receipts.filter(item => item.category === 'gas' && item.vehicle_id)} canCreate={can('RECEIPTS_CREATE')} canDelete={can('RECEIPTS_DELETE')} onRefresh={async () => setVehicles(await api('/vehicles'))} onAddReceipt={() => setModal({type:'upload', documentType:'gas-receipt'})}/>}
       {view === 'reports' && can('RECEIPTS_READ') && <Reports summary={summary} year={reportYear} setYear={setReportYear} receipts={receipts} activity={reportActivity} setActivity={setReportActivity}/>}
       {view === 'audit' && <section><div className="section-head"><div><h2>Audit log</h2><p>A chronological record of administrative activity.</p></div><button className="button secondary" onClick={() => api('/audit-logs?limit=100').then(setLogs)}>Refresh</button></div><div className="table-wrap"><table><thead><tr><th>Event</th><th>Resource</th><th>Actor</th><th>Date & time</th></tr></thead><tbody>{logs.map(log => <tr key={log.id}><td><strong>{log.action?.replaceAll('_', ' ') || 'EVENT'}</strong></td><td>{log.resource_type || '—'} <span className="dim">{log.resource_id?.slice?.(0, 8)}</span></td><td className="mono">{log.actor_id?.slice?.(0, 8) || 'System'}</td><td>{fmtDate(log.created_at)}</td></tr>)}</tbody></table>{!logs.length && <Empty text="No audit activity to show."/>}</div></section>}
@@ -735,7 +734,7 @@ export default function App() {
     </nav>
     {modal?.type === 'user' && <Modal title={modal.user ? 'Edit user' : 'Add a user'} onClose={() => setModal(null)}><UserForm roles={roles} user={modal.user} onSave={saveUser} onClose={() => setModal(null)}/></Modal>}
     {modal?.type === 'role' && <Modal title={modal.role ? 'Edit role' : 'Create a role'} onClose={() => setModal(null)}><RoleForm role={modal.role} onSave={saveRole} onClose={() => setModal(null)}/></Modal>}
-    {modal?.type === 'upload' && <Modal title={'Upload receipt'} onClose={() => setModal(null)}><UploadForm type={modal.documentType === 'gas-receipt' ? 'receipt' : modal.documentType} forceGas={modal.documentType === 'gas-receipt'} vehicles={vehicles} backgroundJob={modal.backgroundJob} onJobQueued={queueReceiptJob} onSave={uploadDocument} onClose={() => setModal(null)}/></Modal>}
+    {modal?.type === 'upload' && <Modal title={'Upload receipt'} onClose={() => setModal(null)}><UploadForm setReceiptJobs={setReceiptJobs} jobs={receiptJobs} type={modal.documentType === 'gas-receipt' ? 'receipt' : modal.documentType} forceGas={modal.documentType === 'gas-receipt'} vehicles={vehicles} backgroundJob={modal.backgroundJob} onFiles={startBackgroundReceipts} onSave={uploadDocument} onClose={() => setModal(null)}/></Modal>}
   </div>
 }
 

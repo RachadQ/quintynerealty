@@ -42,9 +42,29 @@ function sanitizeExternalUrls(value) {
   return clean
 }
 
+// Fetch has no upload progress event. Keep the same session, CSRF and response handling.
+function sendUpload(url, method, headers, body, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open(method, url)
+    xhr.withCredentials = true
+    Object.entries(headers).forEach(([name, value]) => xhr.setRequestHeader(name, value))
+    xhr.upload.onprogress = event => {
+      if (event.lengthComputable && event.total) onProgress(Math.floor(100 * event.loaded / event.total))
+    }
+    xhr.upload.onload = () => onProgress(100)
+    xhr.onerror = () => reject(new Error('Upload interrupted. Check your connection and try again.'))
+    xhr.onabort = () => reject(new Error('Upload cancelled.'))
+    xhr.onload = () => resolve(new Response(xhr.status === 204 ? null : xhr.responseText, {
+      status: xhr.status, headers: { 'Content-Type': xhr.getResponseHeader('Content-Type') || '' },
+    }))
+    xhr.send(body)
+  })
+}
+
 export async function api(path, options = {}) {
   if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) throw new Error('Invalid API path')
-  const { responseType, ...requestOptions } = options
+  const { responseType, onUploadProgress, ...requestOptions } = options
   const method = options.method || 'GET'
   const headers = { Accept: responseType === 'blob' ? 'application/pdf' : 'application/json', ...options.headers }
   if (options.body && !(options.body instanceof FormData)) headers['Content-Type'] = 'application/json'
@@ -52,7 +72,9 @@ export async function api(path, options = {}) {
     const csrf = await getCsrfToken()
     if (csrf) headers['X-CSRF-Token'] = csrf
   }
-  const response = await fetch(`${API_URL}${path}`, { ...requestOptions, method, headers, credentials: 'include' })
+  const response = onUploadProgress && options.body instanceof FormData
+    ? await sendUpload(`${API_URL}${path}`, method, headers, options.body, onUploadProgress)
+    : await fetch(`${API_URL}${path}`, { ...requestOptions, method, headers, credentials: 'include' })
   if (response.status === 204) return null
   if (response.ok && responseType === 'blob') return response.blob()
   const contentType = response.headers.get('content-type') || ''

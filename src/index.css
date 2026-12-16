@@ -1055,6 +1055,11 @@ h1,h2,h3,.brand-mark,.brand strong,.stats strong{font-family:Inter,ui-sans-serif
 .receipt-item-review [aria-live]{margin:14px 0;padding:12px;background:var(--violet-soft);border-radius:10px;overflow-wrap:anywhere}
 .receipt-item-review [role=status],.receipt-item-review [role=alert]{color:#903614}
 .receipt-item-row{display:grid;grid-template-columns:110px minmax(0,1fr) 110px;gap:10px;align-items:end;padding:12px 0;border-bottom:1px solid var(--line)}.receipt-item-row label{min-width:0}.receipt-item-row input{width:100%;font-size:16px;min-height:48px}.receipt-item-check{display:flex!important;align-items:center;gap:8px;min-height:48px}.receipt-item-check input[type=checkbox]{width:24px;min-height:24px;height:24px;flex-shrink:0}.receipt-item-review button{min-height:44px}.receipt-item-review>button{margin:12px 0}
+.receipt-item-review .receipt-hst-rate { display: block; width: 100% }
+.receipt-item-row.is-removed{background:#f3f4f6;border-radius:8px;padding:12px}
+.receipt-item-row.is-removed label,.receipt-info p.is-removed{color:#596273}
+.receipt-item-row.is-removed input:disabled{background:#e5e7eb;color:#596273;-webkit-text-fill-color:#596273;opacity:1;cursor:not-allowed}
+.receipt-item-row.is-removed button{white-space:nowrap;padding-inline:8px}
 .receipt-item-row>label:nth-child(2){grid-column:1/-1;grid-row:1}
 @media(max-width:700px){.receipt-item-row{grid-template-columns:minmax(0,1fr) 110px}.receipt-item-row>button{grid-column:1/-1}.receipt-item-review{padding:10px}}
 .vending-toolbar{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:20px}.vending-toolbar label{display:grid;gap:8px;width:min(100%,420px);font-weight:600}.vending-view input,.vending-view textarea,.vending-form input,.vending-form textarea{width:100%;min-height:48px;border:1px solid var(--line);border-radius:9px;padding:12px;font:inherit;font-size:16px;background:#fff;color:var(--ink)}.vending-toolbar>span{font-size:13px;color:var(--muted)}.vending-map-wrap{margin-bottom:22px}.vending-map{height:420px;min-width:0;border:1px solid var(--line);border-radius:14px;z-index:0}.vending-map .leaflet-control-zoom a{width:44px;height:44px;line-height:44px}.vending-map .leaflet-popup-content{overflow-wrap:anywhere}.vending-pin{background:none;border:0}.vending-pin span{display:grid;place-items:center;width:34px;height:34px;background:#6658e8;color:#fff;border:3px solid #fff;border-radius:50% 50% 50% 0;transform:rotate(-45deg);box-shadow:0 3px 8px #0005;font:bold 13px Arial}.vending-pin span b{transform:rotate(45deg)}.vending-library{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}.vending-card{min-width:0;border:2px solid transparent}.vending-card.selected{border-color:var(--violet)}.vending-card p,.vending-card h3{overflow-wrap:anywhere;white-space:pre-wrap}.vending-card-heading{display:flex;align-items:center;gap:10px}.vending-card-heading h3{margin:0}.vending-number{display:grid;place-items:center;width:32px;height:32px;flex-shrink:0;border-radius:10px;background:var(--violet-soft);color:var(--violet);font-weight:700}.vending-notes{color:var(--muted);font-size:13px}.vending-card-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px;align-items:center}.vending-card-actions button,.vending-card-actions a{min-height:44px}.vending-card-actions a{display:inline-flex;align-items:center;text-decoration:none}.vending-address-results{display:grid;gap:8px}.vending-address-results button{text-align:left;background:var(--violet-soft);border:1px solid var(--line);padding:12px;min-height:48px;border-radius:8px;font:inherit;overflow-wrap:anywhere}.vending-form small{display:block;margin-top:7px}.vending-form>p{font-size:13px;color:var(--muted)}
@@ -1092,4 +1097,45 @@ h1,h2,h3,.brand-mark,.brand strong,.stats strong{font-family:Inter,ui-sans-serif
 @media (max-width: 700px) {
   .place-suggestions button { font-size: 16px }
   .place-suggestions { max-height: min(320px, 45dvh) }
+}
+
+.receipt-progress { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere }
+.receipt-progress small { display: block; font-size: 12px; color: #555e70; font-variant-numeric: tabular-nums }
+.receipt-previews .receipt-progress span { font-size: 14px; color: var(--ink); font-weight: 600 }
+.receipt-previews .background-job > div { min-width: 0; overflow-wrap: anywhere }
+@media (max-width: 700px) {
+  .receipt-previews .background-job { grid-template-columns: minmax(0, 1fr); gap: 8px }
+  .receipt-previews .background-job .button { width: 100%; min-height: 44px }
+}
+
+.upload-batch { display: grid; gap: 12px; font-size: 13px; overflow-wrap: anywhere; margin-bottom: 16px }
+.upload-retry { display: flex; gap: 8px; flex-wrap: wrap }
+.receipt-progress progress { width: 100%; max-width: 320px; height: 9px; accent-color: var(--violet) }
+span.upload-spinner, .background-job span.upload-spinner {
+  display: inline-block; width: 16px; height: 16px; flex-shrink: 0; margin: 0 8px 0 0;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+  vertical-align: -3px; animation: spin .85s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  span.upload-spinner, .background-job span.upload-spinner { animation: none }
+}
+@media (max-width: 700px) {
+  .receipt-progress progress { max-width: none }
+  .upload-retry .button { flex: 1 }
+}
+
+.receipt-item-review .receipt-totals {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px;
+  max-width: 360px; margin: 4px auto; font-size: 14px; color: var(--ink);
+}
+.receipt-totals > div { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(55%); gap: 10px; align-items: baseline }
+.receipt-item-review .receipt-totals dt, .receipt-item-review .receipt-totals dd {
+  margin: 0; font: inherit; color: inherit; letter-spacing: normal; text-transform: none;
+}
+.receipt-item-review .receipt-totals dd { text-align: right; font-variant-numeric: tabular-nums }
+.receipt-grand-total { padding-top: 10px; border-top: 1px dashed #9893bc; font-size: 17px; font-weight: 700 }
+.receipt-totals + p { margin: 14px auto 2px; max-width: 360px; line-height: 1.45 }
+@media (max-width: 700px) {
+  .receipt-item-review .receipt-totals { font-size: 13px }
+  .receipt-grand-total { font-size: 15px }
 }
