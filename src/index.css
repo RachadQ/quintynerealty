@@ -1212,3 +1212,6 @@ label:has(> :required:enabled) > .field-caption::after {
 .button.receipt-activity {
   min-height: 48px; max-width: 100%; margin-bottom: 16px; white-space: normal; overflow-wrap: anywhere;
 }
+
+.form .preview-actions { display: flex; flex-wrap: wrap; gap: 10px }
+.form .preview-actions .button { flex: 1 1 140px; min-height: 48px; white-space: normal }

@@ -23,7 +23,7 @@
 - L152 `RoleForm`
 - L164 `CATEGORIES`
 - L169 `DropZone`
-- L296 `UploadForm`
+- L296 `UploadForm` reuses the original preview for Re-extract and disables confirmation during processing.
 - L544 `App`
 - L710 `Reports`
 - L722 `categoryLabel`

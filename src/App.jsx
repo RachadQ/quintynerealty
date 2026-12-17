@@ -321,6 +321,8 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
   const [file, setFile] = useState(backgroundJob?.file || null)
   const [busy, setBusy] = useState(false)
   const [previewing, setPreviewing] = useState(['queued', 'processing'].includes(backgroundJob?.status))
+  const [retrying, setRetrying] = useState(false)
+  const [retryError, setRetryError] = useState(backgroundJob?.retry_error || '')
   const [ocrMessage, setOcrMessage] = useState(backgroundJob?.status === 'completed' ? 'OCR is ready. Review the fields before confirming.' : backgroundJob?.error || '')
   const [previewReady, setPreviewReady] = useState(['completed', 'failed'].includes(backgroundJob?.status))
   const [detectedFields, setDetectedFields] = useState({})
@@ -332,6 +334,7 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
     if (!selectedList || selectedList.length === 0) return
     const filesArray = Array.from(selectedList)
     const primaryFile = filesArray[0]
+    setRetryError('')
     setBatch(filesArray.slice(0, 20))
     setReviewState(reviewReceipt({}))
     setReceiptTotal('')
@@ -353,6 +356,7 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
   useEffect(() => {
     if (!previewing) return
     if (job && !['waiting', 'uploading', 'storing', 'upload_failed'].includes(job.status)) setPreviewId(job.job_id)
+    if (!job || ['completed', 'failed'].includes(job.status)) setRetrying(false)
     if (job?.status === 'upload_failed') {
       setPreviewing(false)
       setPreviewReady(true)
@@ -373,8 +377,13 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
       setOcrMessage(job.error || 'Enter details manually.')
       return
     }
+    if (job.retry_error) {
+      setRetryError(job.retry_error)
+      setPreviewReady(true)
+      return
+    }
     const result = job.preview || {}
-    setReviewState(current => job.review_draft || ({ ...reviewReceipt(result), rate: current.rate }))
+    setReviewState(current => retrying ? reviewReceipt(result) : job.review_draft || ({ ...reviewReceipt(result), rate: current.rate }))
     setReceiptTotal(result.suggested_amount ?? '')
     setItemMessage(result.item_review_message || '')
     const extractedLitres = result.suggested_fuel_litres || result.suggested_litres || ''
@@ -392,20 +401,20 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
       ...current,
       ocr_text_override: result.ocr_text || '',
       vendor: current.vendor || result.suggested_vendor || '',
-      amount: current.amount || result.suggested_amount || '',
-      hst_amount: current.hst_amount !== '' ? current.hst_amount : (result.suggested_hst_amount ?? ''),
-      incurred_at: result.suggested_date || current.incurred_at,
-      category: isGas ? 'gas' : (result.suggested_category || current.category),
+      amount: retrying ? (result.suggested_amount ?? '') : current.amount || result.suggested_amount || '',
+      hst_amount: !retrying && current.hst_amount !== '' ? current.hst_amount : (result.suggested_hst_amount ?? ''),
+      incurred_at: retrying ? current.incurred_at : result.suggested_date || current.incurred_at,
+      category: retrying ? current.category : isGas ? 'gas' : (result.suggested_category || current.category),
       currency: (result.suggested_currency && result.suggested_currency !== 'CHF') ? result.suggested_currency : (current.currency || 'CAD'),
       fuel_litres: current.fuel_litres || extractedLitres,
-      transaction_type: result.suggested_transaction_type || current.transaction_type,
+      transaction_type: retrying ? current.transaction_type : result.suggested_transaction_type || current.transaction_type,
     }))
     setPreviewReady(true)
     const successMsg = extractedLitres
       ? `OCR extracted successfully (${extractedLitres} L detected). Review fields below.`
       : (result.ocr_text ? 'OCR extracted successfully. Review fields below.' : 'OCR finished with no detected text. You can enter details manually.')
     setOcrMessage(result.message || successMsg)
-  }, [job, previewId, previewing, forceGas, batch])
+  }, [job, previewId, previewing, forceGas, batch, retrying])
 
   const { discard, discarding, discardMessage } = usePreviewDeletion((id, message) => {
     setReceiptJobs(rows => rows.filter(row => row.job_id !== id))
@@ -413,9 +422,25 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
     flash(message)
   })
 
+  const reextract = async () => {
+    if (retrying || previewing || busy || discarding || !previewId) return
+    if (!window.confirm('Re-extract from the original file? A successful scan replaces extracted text, items, item selections, totals and HST edits. Your memo and business type will stay.')) return
+    setRetrying(true)
+    setRetryError('')
+    try {
+      await waitForReview(draftPath)?.catch(() => {})
+      const queued = await api(`/receipts/preview/${previewId}/re-extract`, { method: 'POST' })
+      setReceiptJobs(rows => rows.map(row => row.job_id === previewId ? { ...queued, file: row.file } : row))
+      setPreviewing(true)
+    } catch (error) {
+      setRetrying(false)
+      setRetryError(error.message)
+    }
+  }
+
   const submit = async (event) => {
     event.preventDefault()
-    if (discarding) return
+    if (discarding || retrying || previewing || busy) return
     setBusy(true)
     setSavePercent(null)
     const data = new FormData()
@@ -447,7 +472,7 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
   const uploadName = file?.name || backgroundJob?.filename
 
   return <form className="form" onSubmit={submit}>
-    <DropZone
+    {!retrying && <DropZone
       multiple
       currentFileName={uploadName}
       title={<>Drop receipt images or PDFs here<span className="required-mark" aria-hidden="true"> *</span></>}
@@ -455,21 +480,27 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
       icon={'🧾'}
       allowCamera={true}
       onFilesSelected={selectFiles}
-    />
+    />}
 
     {busy && <div role="status" className="ocr-state working"><LoadingIndicator/>{savePercent != null && savePercent < 100 ? 'Uploading ' + savePercent + '%' : 'Saving receipt and checking storage...'}</div>}
     {hasUpload && !busy && <div className={`ocr-state ${previewing ? 'working' : ''}`}><i/>{previewing ? <ReceiptProgress job={job || { status: 'uploading' }}/> : ocrMessage}</div>}
 
-    {previewId && job?.job_id === previewId && ['completed', 'failed', 'queued'].includes(job.status) &&
-      <button type="button" className="button secondary discard-preview" disabled={busy || !!discarding}
-        onClick={() => discard(job)}>{discarding ? 'Deleting...' : 'Delete preview'}</button>}
+    {previewId && job?.job_id === previewId && (retrying || ['completed', 'failed', 'queued'].includes(job.status)) &&
+      <div className="preview-actions">
+        {(retrying || ['completed', 'failed'].includes(job.status)) &&
+          <button type="button" className="button secondary" disabled={busy || !!discarding || retrying || previewing}
+            onClick={reextract}>{retrying ? 'Re-extracting...' : 'Re-extract'}</button>}
+        <button type="button" className="button secondary discard-preview" disabled={busy || !!discarding || retrying}
+          onClick={() => discard(job)}>{discarding ? 'Deleting...' : 'Delete preview'}</button>
+      </div>}
+    {retryError && <p role="alert">{retryError}</p>}
     {discardMessage && <p role="alert">{discardMessage}</p>}
 
     {batch.length > 1 && <section className="upload-batch"><strong>Other receipts in this batch</strong>
       {jobs.filter(row => row.file && batch.slice(1).includes(row.file)).map(row =>
         <div key={row.job_id}><strong>{row.filename}</strong><ReceiptProgress job={row}/></div>)}
     </section>}
-    {hasUpload && (
+    {!retrying && hasUpload && (
       <details className="ocr-details-toggle" open>
         <summary className="ocr-toggle-summary">
           <span>🔍 View {'receipt'} preview & extracted text</span>
@@ -496,7 +527,7 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
       </details>
     )}
 
-    <section>
+    {!retrying && <section>
       {itemMessage && <p>{itemMessage}</p>}
       <label>Original receipt total<input type="number" min="0" step="0.01" value={receiptTotal} onChange={e => setReceiptTotal(e.target.value)}/></label>
       {!previewing && <ReceiptItems draftPath={draftPath}
@@ -505,7 +536,7 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
         setReviewState({ items: next.items, rate: next.rate, use_rate: next.use_rate, hst_override: next.hst_override })
         if (!next.items.length) setForm(current => ({ ...current, amount: '0.00', hst_amount: '0.00' }))
       }} currency={form.currency} original={receiptTotal}/> }
-    </section>
+    </section>}
     <label>Business / industry type<select name="business_activity" value={form.business_activity} onChange={e => setForm({ ...form, business_activity: e.target.value })}>{BUSINESS_ACTIVITIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
 
     <div className="form-row">
@@ -549,7 +580,7 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
 
     <footer>
       <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
-      <button className="button" disabled={!!discarding || busy || previewing || !hasUpload || (lineItems.length > 0 && Number(subtotal) < 0)}>
+      <button className="button" disabled={!!discarding || retrying || busy || previewing || !hasUpload || (lineItems.length > 0 && Number(subtotal) < 0)}>
         {busy ? <><LoadingIndicator/>{savePercent == null || savePercent === 100 ? 'Saving receipt...' : 'Uploading ' + savePercent + '%'}</> : previewing ? <><LoadingIndicator/>Processing receipt...</> : 'Confirm & upload'}
       </button>
     </footer>
