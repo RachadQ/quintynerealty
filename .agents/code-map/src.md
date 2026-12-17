@@ -77,7 +77,7 @@ Search this file directly for the relevant selector or entry point.
 
 ## `src/ReceiptItems.jsx`
 
-Shows matched exempt lines, editable business HST and a reset to percentage calculation.
+Shows how receipt codes, prices or AI identified exempt lines, editable business HST and a reset to percentage calculation.
 
 - L6 `pending`
 - L8 `waitForReview`

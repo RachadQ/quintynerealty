@@ -39,7 +39,7 @@ export default function ReceiptItems({ draftPath, onDraft, review, onChange, cur
   const [editingRate, setEditingRate] = useState(false)
   const business = totals(review)
   const check = review.hstCheck
-  const canMatch = check?.item_match === 'unique' && items.length === review.scannedItems?.length &&
+  const canMatch = ['unique', 'ai'].includes(check?.item_match) && items.length === review.scannedItems?.length &&
     items.every((row, i) => row.description === review.scannedItems[i].description &&
       Number(row.amount) === Number(review.scannedItems[i].amount))
   const matched = canMatch && items.every((row, i) => row.taxable === review.scannedItems[i].taxable)
@@ -59,9 +59,10 @@ export default function ReceiptItems({ draftPath, onDraft, review, onChange, cur
       {check.exempt_amount != null && <div>
         <strong>{check.exempt_amount.toFixed(2)} {currency} without HST on the original receipt.</strong>
         {canMatch ? <>
-          <div>Only one combination matches. {matched ? 'Taxable is unchecked for these items.' : 'Review these suggested non-taxable items.'} Verify against the original.</div>
+          <div>{check.item_match === 'ai' ? 'AI matched the tax marks in the image to the printed amounts. ' :
+            check.match_source === 'codes' ? 'Receipt codes and prices match. ' : 'Only one combination of prices matches. '}{matched ? 'Taxable is unchecked for these items.' : 'Review these suggested non-taxable items.'} Verify against the original.</div>
           <ul>{check.exempt_indices.map(i => <li key={i}>{items[i].description} ({Number(items[i].amount).toFixed(2)} {currency})</li>)}</ul>
-          {!matched && <button type="button" className="button secondary" onClick={applyMatch}>Apply receipt tax codes</button>}
+          {!matched && <button type="button" className="button secondary" onClick={applyMatch}>Apply suggested tax settings</button>}
         </> : check.item_match === 'ambiguous'
           ? ' Several combinations match. Check the tax codes on the original before changing Taxable.'
           : ' Review the Taxable boxes against the original.'}
