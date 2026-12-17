@@ -12,14 +12,14 @@ export function waitForReview(path) {
 export default function ReceiptItems({ draftPath, onDraft, review, onChange, currency, original }) {
   const { items, rate } = review
   const [status, setStatus] = useState('')
-  const toggle = index => {
-    const next = { ...review, rate: business.bps / 100, items: items.map((row, i) => i === index ? { ...row, removed: !row.removed } : row) }
+  const saveSelection = items => {
+    const next = { ...review, rate: business.bps / 100, items }
     change(next)
     if (!draftPath) {
       setStatus('This change will be saved when you confirm the receipt.')
       return
     }
-    const draft = { items: next.items, rate: next.rate, hst_override: next.hst_override }
+    const draft = { items: next.items, rate: next.rate, use_rate: next.use_rate, hst_override: next.hst_override }
     onDraft(draft)
     setStatus('Saving item selection...')
     const body = JSON.stringify(draft)
@@ -35,9 +35,16 @@ export default function ReceiptItems({ draftPath, onDraft, review, onChange, cur
     }
     request.then(() => finish(draftPath.startsWith('/receipts/preview/') ? 'Draft saved. Select Confirm & upload to include this receipt in financial reports.' : 'Selection saved as a draft. Select Save receipt details to update financial reports.'), () => finish('Could not save item selection. Confirm the receipt before closing.'))
   }
+  const [taxCleared, setTaxCleared] = useState(false)
   const [editingRate, setEditingRate] = useState(false)
   const business = totals(review)
   const check = review.hstCheck
+  const canMatch = check?.item_match === 'unique' && items.length === review.scannedItems?.length &&
+    items.every((row, i) => row.description === review.scannedItems[i].description &&
+      Number(row.amount) === Number(review.scannedItems[i].amount))
+  const matched = canMatch && items.every((row, i) => row.taxable === review.scannedItems[i].taxable)
+  const applyMatch = () => saveSelection(items.map((row, i) => ({ ...row, taxable: review.scannedItems[i].taxable })))
+  const toggle = index => saveSelection(items.map((row, i) => i === index ? { ...row, removed: !row.removed } : row))
   const change = patch => onChange({ ...review, ...patch })
   const update = (index, patch) => change({ items: items.map((row, i) => i === index ? { ...row, ...patch } : row) })
   return <section className="receipt-item-review">
@@ -45,10 +52,20 @@ export default function ReceiptItems({ draftPath, onDraft, review, onChange, cur
     {check && <div className="receipt-tax-check" role="status">
       <strong>Check the HST breakdown</strong>
       <div>{check.rows.map(row => row.base.toFixed(2) + ' ' + currency + ' at ' + row.rate + '%').join(' + ')}
-        {check.subtotal != null && <> ? Receipt subtotal {check.subtotal.toFixed(2)} {currency}</>}</div>
+        {check.subtotal != null && <> / Receipt subtotal {check.subtotal.toFixed(2)} {currency}</>}</div>
       {!check.verified ? 'Could not verify the tax against the receipt total. Check the taxable items and enter the actual HST.' :
         <>Receipt HST is {check.tax.toFixed(2)} {currency}. {business.usePrinted ? 'Applied to the full receipt.' :
           items.length ? 'Check Business HST for your selected items.' : 'Check the HST amount below.'}</>}
+      {check.exempt_amount != null && <div>
+        <strong>{check.exempt_amount.toFixed(2)} {currency} without HST on the original receipt.</strong>
+        {canMatch ? <>
+          <div>Only one combination matches. {matched ? 'Taxable is unchecked for these items.' : 'Review these suggested non-taxable items.'} Verify against the original.</div>
+          <ul>{check.exempt_indices.map(i => <li key={i}>{items[i].description} ({Number(items[i].amount).toFixed(2)} {currency})</li>)}</ul>
+          {!matched && <button type="button" className="button secondary" onClick={applyMatch}>Apply receipt tax codes</button>}
+        </> : check.item_match === 'ambiguous'
+          ? ' Several combinations match. Check the tax codes on the original before changing Taxable.'
+          : ' Review the Taxable boxes against the original.'}
+      </div>}
     </div>}
     <p>Enter prices before HST and discounts as negative amounts. Select Business for items to include in the total. Uncheck Taxable for exempt items or tips.</p>
     <div role="status" className="receipt-selection-status">{status || "Removed items stay gray until you select Add back."}</div>
@@ -64,18 +81,28 @@ export default function ReceiptItems({ draftPath, onDraft, review, onChange, cur
     <button type="button" className="button secondary" disabled={items.length >= 300}
       onClick={() => change({ items: [...items, { description: '', amount: '', included: true, taxable: true }] })}>Add item / discount</button>
     {items.length > 0 && <>
-      <label className="receipt-hst-rate"><span className="field-caption">HST rate (%)</span><input required type="number" min="0" max="100" step="0.01" disabled={business.manual} value={editingRate ? rate : business.bps / 100} placeholder="13" onFocus={() => setEditingRate(true)} onBlur={() => setEditingRate(false)} onChange={e => change({ rate: e.target.value })}/>
-        <small>{business.usePrinted ? 'Using receipt HST. Change the rate to recalculate from items.' : 'Defaults to 13%. Enter 0 for no HST.'}</small>
+      <label className="receipt-hst-rate"><span className="field-caption">HST rate (%)</span><input required type="number" min="0" max="100" step="0.01" disabled={business.manual} value={editingRate ? rate : business.bps / 100} placeholder="13" onFocus={() => setEditingRate(true)} onBlur={() => setEditingRate(false)} onChange={e => change({ rate: e.target.value, use_rate: true })}/>
+        <small>{business.manual ? 'Manual HST replaces the rate calculation.' : business.usePrinted ? 'Using receipt HST. Change the rate to recalculate from items.' : 'Defaults to 13%. Enter 0 for no HST.'}</small>
       </label>
       <label className="receipt-hst-rate receipt-hst-amount">
         <span className="field-caption">Business HST ({currency})</span>
-        <input type="number" inputMode="decimal" min="0" step="0.01" value={review.hst_override ?? ''}
-          placeholder={business.automaticTax} onChange={e => change({ hst_override: e.target.value })}/>
-        <small>Enter the HST charged on business items, including 0. Leave blank to calculate from taxable items.</small>
+        <input type="number" inputMode="decimal" min="0" step="0.01"
+          value={business.manual ? review.hst_override : taxCleared ? '' : business.tax}
+          onFocus={e => e.target.select()}
+          onBlur={() => setTaxCleared(false)}
+          onChange={e => { setTaxCleared(e.target.value === ''); change({ hst_override: e.target.value }) }}/>
+        <small>{business.manual ? 'Manual override active. This amount stays fixed when you change items.' :
+          'Enter an amount, including 0, to override the calculated HST.'}</small>
       </label>
+      {(business.manual || business.usePrinted) && <button type="button" className="button secondary"
+        onClick={() => change({ hst_override: '', use_rate: true })}>
+        Use {business.bps / 100}% ({business.percentageTax} {currency})
+      </button>}
       <div aria-live="polite">
         <dl className="receipt-totals">
           <div><dt>Business subtotal</dt><dd>{business.subtotal} {currency}</dd></div>
+          <div><dt>Taxable items</dt><dd>{business.taxable} {currency}</dd></div>
+          <div><dt>Non-taxable items</dt><dd>{business.exempt} {currency}</dd></div>
           <div><dt>Business HST ({business.manual ? 'manual' : business.usePrinted ? 'receipt' : `${business.bps / 100}%`})</dt><dd>{business.tax} {currency}</dd></div>
           <div className="receipt-grand-total"><dt>Business total</dt><dd>{business.total} {currency}</dd></div>
         </dl>

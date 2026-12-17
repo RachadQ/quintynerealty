@@ -502,7 +502,7 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
       {!previewing && <ReceiptItems draftPath={draftPath}
         onDraft={draft => setReceiptJobs(rows => rows.map(row => row.job_id === previewId ? { ...row, review_draft: draft } : row))}
         review={review} onChange={next => {
-        setReviewState({ items: next.items, rate: next.rate, hst_override: next.hst_override })
+        setReviewState({ items: next.items, rate: next.rate, use_rate: next.use_rate, hst_override: next.hst_override })
         if (!next.items.length) setForm(current => ({ ...current, amount: '0.00', hst_amount: '0.00' }))
       }} currency={form.currency} original={receiptTotal}/> }
     </section>

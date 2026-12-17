@@ -7,7 +7,7 @@ export function reviewReceipt(receipt) {
   return { items, rate, hst_override: receipt.hst_override ?? '' }
 }
 
-export function totals({ items, rate, hst_override, hstCheck, receiptTotal, scannedItems }) {
+export function totals({ items, rate, hst_override, use_rate, hstCheck, receiptTotal, scannedItems }) {
   let subtotal = 0, taxable = 0
   for (const row of items) {
     if (row.removed || !row.included) continue
@@ -17,15 +17,18 @@ export function totals({ items, rate, hst_override, hstCheck, receiptTotal, scan
   }
   const bps = Math.round(Number(rate === '' || rate == null ? 13 : rate) * 100)
   // The printed charge belongs to the full receipt only.
-  const usePrinted = hstCheck?.verified && Number(receiptTotal) === hstCheck.total &&
+  const percentageTax = Math.floor((Math.max(0, taxable) * bps + 5000) / 10000)
+  const usePrinted = !use_rate && hstCheck?.verified &&
+    percentageTax !== Math.round(hstCheck.tax * 100) && Number(receiptTotal) === hstCheck.total &&
     subtotal === Math.round(hstCheck.subtotal * 100) && bps === 1300 &&
     items.length === scannedItems?.length && items.every((row, index) =>
       row.included && !row.removed && row.taxable === (scannedItems[index].taxable ?? true) &&
       Number(row.amount) === Number(scannedItems[index].amount))
-  const automatic = usePrinted ? Math.round(hstCheck.tax * 100) : Math.floor((Math.max(0, taxable) * bps + 5000) / 10000)
+  const automatic = usePrinted ? Math.round(hstCheck.tax * 100) : percentageTax
   const manual = hst_override != null && hst_override !== ''
   const tax = manual ? Math.round(Number(hst_override) * 100) : automatic
-  return { manual, usePrinted: usePrinted && !manual, automaticTax: (automatic / 100).toFixed(2), subtotal: (subtotal / 100).toFixed(2), tax: (tax / 100).toFixed(2),
+  return { manual, taxable: (taxable / 100).toFixed(2), exempt: ((subtotal - taxable) / 100).toFixed(2),
+    percentageTax: (percentageTax / 100).toFixed(2), usePrinted: usePrinted && !manual, automaticTax: (automatic / 100).toFixed(2), subtotal: (subtotal / 100).toFixed(2), tax: (tax / 100).toFixed(2),
     total: ((subtotal + tax) / 100).toFixed(2), bps }
 }
 
