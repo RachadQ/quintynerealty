@@ -7,6 +7,7 @@ const labels = {
   storing: 'Saving the uploaded file',
   queued: 'Waiting for extraction',
   loading: 'Opening the uploaded file',
+  staging: 'Saving temporary copy to OneDrive',
   processing: 'Extracting receipt details',
   ocr: 'Reading text from the image',
   items: 'Extracting items and checking totals',

@@ -11,26 +11,26 @@
 
 ## `src/App.jsx`
 
-- L13 `NAV`
-- L25 `ALL_PERMISSIONS`
-- L31 `initials`
-- L32 `fmtDate`
-- L38 `loadGoogleIdentityScript`
-- L54 `initializeGoogleIdentity`
-- L65 `Login`
-- L127 `Modal`
-- L136 `UserForm`
-- L150 `RoleForm`
-- L162 `CATEGORIES`
-- L167 `DropZone`
-- L294 `UploadForm`
-- L576 `App`
-- L742 `Reports`
-- L754 `categoryLabel`
-- L755 `money`
-- L757 `canFrom`
-- L758 `Empty`
-- L759 `Overview`
+- L15 `NAV`
+- L27 `ALL_PERMISSIONS`
+- L33 `initials`
+- L34 `fmtDate`
+- L40 `loadGoogleIdentityScript`
+- L56 `initializeGoogleIdentity`
+- L67 `Login`
+- L129 `Modal`
+- L138 `UserForm`
+- L152 `RoleForm`
+- L164 `CATEGORIES`
+- L169 `DropZone`
+- L296 `UploadForm`
+- L544 `App`
+- L710 `Reports`
+- L722 `categoryLabel`
+- L723 `money`
+- L725 `canFrom`
+- L726 `Empty`
+- L727 `Overview`
 
 ## `src/businessActivities.js`
 
@@ -83,17 +83,21 @@ Search this file directly for the relevant selector or entry point.
 
 ## `src/receiptMath.js`
 
+Blank hst_override uses automatic HST. Zero is an explicit override.
+
 - L1 `reviewReceipt`
 - L10 `totals`
 - L24 `itemPayload`
 
 ## `src/ReceiptsView.jsx`
 
+- `usePreviewDeletion` confirms and deletes temporary receipts from the list and upload form.
+
 - L8 `money`
 - L9 `date`
 - L10 `category`
 - L12 `ReceiptsView`
-- L105 `ReceiptDetails`
+- L128 `ReceiptDetails`
 
 ## `src/session.js`
 
@@ -112,6 +116,16 @@ Search this file directly for the relevant selector or entry point.
 ## `src/ReceiptProgress.jsx`
 
 - L4 `labels`
-- L16 `LoadingIndicator`
-- L20 `ReceiptProgress`
-- L46 `useReceiptProgress`
+- L17 `LoadingIndicator`
+- L21 `ReceiptProgress`
+- L47 `useReceiptProgress`
+
+## `src/VendorInput.jsx`
+
+- L3 `normalize`
+- L5 `vendorHistory`
+- L17 `VendorInput`
+
+## `src/ReceiptImage.jsx`
+
+- L4 `ReceiptImage`

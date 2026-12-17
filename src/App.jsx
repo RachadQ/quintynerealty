@@ -1,11 +1,13 @@
+import ReceiptImage from './ReceiptImage.jsx'
+import VendorInput from './VendorInput.jsx'
 import { LoadingIndicator, ReceiptProgress, useReceiptProgress } from './ReceiptProgress.jsx'
 import ReceiptItems, { waitForReview } from './ReceiptItems'
 import { reviewReceipt, totals, itemPayload } from './receiptMath'
-import ReceiptsView from './ReceiptsView.jsx'
+import ReceiptsView, { usePreviewDeletion } from './ReceiptsView.jsx'
 import { BUSINESS_ACTIVITIES } from './businessActivities.js'
 import { validateSession } from './session.js'
 import { useCallback, useId, useEffect, useMemo, useRef, useState } from 'react'
-import { API_URL, api } from './api.js'
+import { api } from './api.js'
 import GasVehicles from './GasVehicles.jsx'
 import VendingMachines from './VendingMachines.jsx'
 import companyLogo from './assets/quintyne-realty-logo.svg'
@@ -138,8 +140,8 @@ function UserForm({ roles, user, onSave, onClose }) {
   const [busy, setBusy] = useState(false)
   const submit = async (e) => { e.preventDefault(); setBusy(true); try { await onSave(form) } finally { setBusy(false) } }
   return <form onSubmit={submit} className="form">
-    <label>Full name<input name="full_name" required value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} /></label>
-    {!user && <label>Email address<input name="email" required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="name@example.com" /></label>}
+    <label><span className="field-caption">Full name</span><input name="full_name" required value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} /></label>
+    {!user && <label><span className="field-caption">Email address</span><input name="email" required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="name@example.com" /></label>}
     <label>Roles<select name="role_ids" multiple value={form.role_ids} onChange={(e) => setForm({ ...form, role_ids: [...e.target.selectedOptions].map(o => o.value) })}>{roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select><small>Hold Ctrl or Cmd to select more than one.</small></label>
     <label className="check"><input name="is_active" type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} /> Active account</label>
     <label className="check"><input name="is_super_admin" type="checkbox" checked={form.is_super_admin} onChange={(e) => setForm({ ...form, is_super_admin: e.target.checked })} /> Super administrator</label>
@@ -151,8 +153,8 @@ function RoleForm({ role, onSave, onClose }) {
   const [form, setForm] = useState({ code: role?.code || '', name: role?.name || '', permissions: role?.permissions || [], is_active: role?.is_active ?? true })
   const toggle = (p) => setForm({ ...form, permissions: form.permissions.includes(p) ? form.permissions.filter(x => x !== p) : [...form.permissions, p] })
   return <form className="form" onSubmit={(e) => { e.preventDefault(); onSave(form) }}>
-    <label>Role name<input name="name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-    {!role && <label>Role code<input name="code" required pattern="[A-Z][A-Z0-9_]{1,63}" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '') })} placeholder="TEAM_MANAGER" /></label>}
+    <label><span className="field-caption">Role name</span><input name="name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+    {!role && <label><span className="field-caption">Role code</span><input name="code" required pattern="[A-Z][A-Z0-9_]{1,63}" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '') })} placeholder="TEAM_MANAGER" /></label>}
     <fieldset><legend>Permissions</legend><div className="permission-grid">{ALL_PERMISSIONS.map(p => <label className="check" key={p}><input name={`permissions[${p}]`} type="checkbox" checked={form.permissions.includes(p)} onChange={() => toggle(p)} /> {p.replaceAll('_', ' ').toLowerCase()}</label>)}</div></fieldset>
     {role && <label className="check"><input name="is_active" type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} /> Active role</label>}
     <footer><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button">Save role</button></footer>
@@ -291,7 +293,7 @@ export function DropZone({
   )
 }
 
-function UploadForm({ jobs, setReceiptJobs, type, onSave, onClose, onFiles, backgroundJob, vehicles = [], forceGas = false }) {
+function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClose, onFiles, backgroundJob, vehicles = [], forceGas = false }) {
   const restored = backgroundJob?.preview || {}
   const [previewId, setPreviewId] = useState(backgroundJob?.job_id)
   const [form, setForm] = useState({
@@ -303,6 +305,7 @@ function UploadForm({ jobs, setReceiptJobs, type, onSave, onClose, onFiles, back
     hst_amount: restored.suggested_hst_amount ?? '',
     hst_reviewed: true,
     vendor: restored.suggested_vendor || '',
+    memo: '',
     currency: (restored.suggested_currency && restored.suggested_currency !== 'CHF') ? restored.suggested_currency : 'CAD',
     business_activity: 'other',
     vehicle_id: vehicles.find(vehicle => vehicle.is_default)?.id || '',
@@ -314,13 +317,10 @@ function UploadForm({ jobs, setReceiptJobs, type, onSave, onClose, onFiles, back
   const lineItems = review.items
   const [receiptTotal, setReceiptTotal] = useState(restored.suggested_amount ?? '')
   const [itemMessage, setItemMessage] = useState(restored.item_review_message || '')
-  const [itemsReviewed, setItemsReviewed] = useState(false)
   const { total: businessTotal, tax: businessHst, subtotal } = totals(review)
   const [file, setFile] = useState(backgroundJob?.file || null)
   const [busy, setBusy] = useState(false)
   const [previewing, setPreviewing] = useState(['queued', 'processing'].includes(backgroundJob?.status))
-  const [previewUrl, setPreviewUrl] = useState('')
-  const [previewImageFailed, setPreviewImageFailed] = useState(false)
   const [ocrMessage, setOcrMessage] = useState(backgroundJob?.status === 'completed' ? 'OCR is ready. Review the fields before confirming.' : backgroundJob?.error || '')
   const [previewReady, setPreviewReady] = useState(['completed', 'failed'].includes(backgroundJob?.status))
   const [detectedFields, setDetectedFields] = useState({})
@@ -328,48 +328,17 @@ function UploadForm({ jobs, setReceiptJobs, type, onSave, onClose, onFiles, back
   const [savePercent, setSavePercent] = useState(null)
 
 
-  useEffect(() => {
-    if (!file || !String(file.type || '').startsWith('image/')) return undefined
-    const objectUrl = URL.createObjectURL(file)
-    setPreviewImageFailed(false)
-    setPreviewUrl(objectUrl)
-    return () => URL.revokeObjectURL(objectUrl)
-  }, [file])
-
-  useEffect(() => {
-    if (file || !backgroundJob || !String(backgroundJob.mime_type || '').startsWith('image/')) return undefined
-    const controller = new AbortController()
-    let objectUrl = ''
-    fetch(`${API_URL}/receipts/preview/${backgroundJob.job_id}/file`, { credentials: 'include', signal: controller.signal })
-      .then(response => {
-        const mime = response.headers.get('content-type') || ''
-        if (!response.ok) throw new Error(`Preview request failed (${response.status})`)
-        if (!mime.startsWith('image/')) throw new Error(`Preview returned ${mime || 'an unknown file type'}`)
-        return response.blob()
-      })
-      .then(blob => {
-        if (controller.signal.aborted) return
-        objectUrl = URL.createObjectURL(blob)
-        setPreviewImageFailed(false)
-        setPreviewUrl(objectUrl)
-      })
-      .catch(error => { if (error.name !== 'AbortError') setPreviewImageFailed(true) })
-    return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl) }
-  }, [backgroundJob?.job_id, backgroundJob?.mime_type, file])
-
   const selectFiles = async (selectedList) => {
     if (!selectedList || selectedList.length === 0) return
     const filesArray = Array.from(selectedList)
     const primaryFile = filesArray[0]
     setBatch(filesArray.slice(0, 20))
-    setPreviewImageFailed(false)
     setReview(reviewReceipt({}))
-    setItemsReviewed(false)
     setReceiptTotal('')
     setItemMessage('')
     setPreviewId(undefined)
+    setForm(current => ({ ...current, memo: '' }))
     setFile(primaryFile)
-    setPreviewUrl('')
     setPreviewing(true)
     setPreviewReady(false)
     setOcrMessage('')
@@ -403,7 +372,6 @@ function UploadForm({ jobs, setReceiptJobs, type, onSave, onClose, onFiles, back
     }
     const result = job.preview || {}
     setReview(current => job.review_draft || ({ ...reviewReceipt(result), rate: current.rate }))
-    setItemsReviewed(false)
     setReceiptTotal(result.suggested_amount ?? '')
     setItemMessage(result.item_review_message || '')
     const extractedLitres = result.suggested_fuel_litres || result.suggested_litres || ''
@@ -436,8 +404,15 @@ function UploadForm({ jobs, setReceiptJobs, type, onSave, onClose, onFiles, back
     setOcrMessage(result.message || successMsg)
   }, [job, previewId, previewing, forceGas, batch])
 
+  const { discard, discarding, discardMessage } = usePreviewDeletion((id, pending) => {
+    setReceiptJobs(rows => rows.filter(row => row.job_id !== id))
+    onClose()
+    flash(pending ? 'Preview deleted. Temporary OneDrive cleanup will retry automatically.' : 'Preview deleted.')
+  })
+
   const submit = async (event) => {
     event.preventDefault()
+    if (discarding) return
     setBusy(true)
     setSavePercent(null)
     const data = new FormData()
@@ -451,6 +426,7 @@ function UploadForm({ jobs, setReceiptJobs, type, onSave, onClose, onFiles, back
       data.set('line_items', JSON.stringify(payload.line_items))
       data.set('hst_rate_bps', payload.hst_rate_bps)
       data.set('hst_amount', businessHst)
+      if (payload.hst_override != null) data.set('hst_override', payload.hst_override)
       data.set('amount', businessTotal)
     }
     if (receiptTotal !== '') data.set('receipt_total', receiptTotal)
@@ -471,7 +447,7 @@ function UploadForm({ jobs, setReceiptJobs, type, onSave, onClose, onFiles, back
     <DropZone
       multiple
       currentFileName={uploadName}
-      title={'Drop receipt images or PDFs here'}
+      title={<>Drop receipt images or PDFs here<span className="required-mark" aria-hidden="true"> *</span></>}
       subtitle={'Supports multiple receipts, camera photos & PDF · OCR runs automatically'}
       icon={'🧾'}
       allowCamera={true}
@@ -480,6 +456,11 @@ function UploadForm({ jobs, setReceiptJobs, type, onSave, onClose, onFiles, back
 
     {busy && <div role="status" className="ocr-state working"><LoadingIndicator/>{savePercent != null && savePercent < 100 ? 'Uploading ' + savePercent + '%' : 'Saving receipt and checking storage...'}</div>}
     {hasUpload && !busy && <div className={`ocr-state ${previewing ? 'working' : ''}`}><i/>{previewing ? <ReceiptProgress job={job || { status: 'uploading' }}/> : ocrMessage}</div>}
+
+    {previewId && job?.job_id === previewId && ['completed', 'failed', 'queued'].includes(job.status) &&
+      <button type="button" className="button secondary discard-preview" disabled={busy || !!discarding}
+        onClick={() => discard(job)}>{discarding ? 'Deleting...' : 'Delete preview'}</button>}
+    {discardMessage && <p role="alert">{discardMessage}</p>}
 
     {batch.length > 1 && <section className="upload-batch"><strong>Other receipts in this batch</strong>
       {jobs.filter(row => row.file && batch.slice(1).includes(row.file)).map(row =>
@@ -494,9 +475,7 @@ function UploadForm({ jobs, setReceiptJobs, type, onSave, onClose, onFiles, back
         <section className="ocr-review">
           <div className="receipt-preview">
             {uploadMime.startsWith('image/') ? (
-              previewImageFailed ? <div><span>!</span><strong>Image preview unavailable</strong></div> :
-              previewUrl ? <img src={previewUrl} alt={'Receipt preview'} onError={() => setPreviewImageFailed(true)}/> :
-              <div><div className="spinner small"/><strong>Loading preview…</strong></div>
+              <ReceiptImage file={file} jobId={previewId}/>
             ) : <div><span>PDF</span><strong>{uploadName}</strong></div>}
           </div>
           <div className="ocr-fields">
@@ -516,26 +495,26 @@ function UploadForm({ jobs, setReceiptJobs, type, onSave, onClose, onFiles, back
 
     <section>
       {itemMessage && <p>{itemMessage}</p>}
-      <label>Original receipt total<input type="number" min="0" step="0.01" value={receiptTotal} onChange={e => { setReceiptTotal(e.target.value); setItemsReviewed(false) }}/></label>
+      <label>Original receipt total<input type="number" min="0" step="0.01" value={receiptTotal} onChange={e => setReceiptTotal(e.target.value)}/></label>
       {!previewing && <ReceiptItems draftPath={draftPath}
         onDraft={draft => setReceiptJobs(rows => rows.map(row => row.job_id === previewId ? { ...row, review_draft: draft } : row))}
         review={review} onChange={next => {
         setReview(next)
         if (!next.items.length) setForm(current => ({ ...current, amount: '0.00', hst_amount: '0.00' }))
-      }} currency={form.currency} original={receiptTotal} reviewed={itemsReviewed} onReview={setItemsReviewed}/> }
+      }} currency={form.currency} original={receiptTotal}/> }
     </section>
     <label>Business / industry type<select name="business_activity" value={form.business_activity} onChange={e => setForm({ ...form, business_activity: e.target.value })}>{BUSINESS_ACTIVITIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
 
     <div className="form-row">
-      <label>Date<input name="incurred_at" required type="date" value={form.incurred_at} onChange={e => setForm({ ...form, incurred_at: e.target.value })}/></label>
+      <label><span className="field-caption">Date</span><input name="incurred_at" required type="date" value={form.incurred_at} onChange={e => setForm({ ...form, incurred_at: e.target.value })}/></label>
       <label>Category<select name="category" value={form.category} onChange={e => setForm({ ...form, category: e.target.value })}>{CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
     </div>
 
     {type === 'receipt' && form.category === 'gas' && (
       <div className="form-row">
-        <label>Vehicle<select name="vehicle_id" required value={form.vehicle_id} onChange={e => setForm({ ...form, vehicle_id: e.target.value })}><option value="">Select vehicle</option>{vehicles.map(vehicle => <option key={vehicle.id} value={vehicle.id}>{vehicle.name}</option>)}</select></label>
+        <label><span className="field-caption">Vehicle</span><select name="vehicle_id" required value={form.vehicle_id} onChange={e => setForm({ ...form, vehicle_id: e.target.value })}><option value="">Select vehicle</option>{vehicles.map(vehicle => <option key={vehicle.id} value={vehicle.id}>{vehicle.name}</option>)}</select></label>
         <label>
-          Litres purchased {detectedFields.fuel_litres && <span style={{ color: '#21a977', fontWeight: 'normal', fontSize: '10px' }}>(✨ Auto-detected)</span>}
+          <span className="field-caption">Litres purchased</span> {detectedFields.fuel_litres && <span style={{ color: '#21a977', fontWeight: 'normal', fontSize: '10px' }}>(✨ Auto-detected)</span>}
           <input name="fuel_litres" required type="number" min="0.01" max="10000" step="0.01" placeholder="e.g. 45.20" value={form.fuel_litres} onChange={e => setForm({ ...form, fuel_litres: e.target.value })}/>
           <small>Required to calculate vehicle range</small>
         </label>
@@ -547,14 +526,16 @@ function UploadForm({ jobs, setReceiptJobs, type, onSave, onClose, onFiles, back
         <div className="form-row">
           <label>Record as<select name="transaction_type" value={form.transaction_type} onChange={e => setForm({ ...form, transaction_type: e.target.value })}><option value="expense">Expense</option><option value="income">Income</option></select></label>
           <label>
-            Amount {detectedFields.amount && <span style={{ color: '#21a977', fontWeight: 'normal', fontSize: '10px' }}>(✨ Auto-detected)</span>}
+            Business total (incl. HST) {detectedFields.amount && <span style={{ color: '#21a977', fontWeight: 'normal', fontSize: '10px' }}>(✨ Auto-detected)</span>}
             <input name="amount" min="0" step="0.01" type="number" placeholder="0.00" value={lineItems.length ? businessTotal : form.amount} readOnly={lineItems.length > 0} onChange={e => setForm({ ...form, amount: e.target.value })}/>
           </label>
         </div>
         {!lineItems.length && <label>HST amount (included in total) {detectedFields.hst_amount != null && <small>Detected from receipt, please review</small>}<input name="hst_amount" type="number" min="0" max={lineItems.length ? businessTotal : form.amount === '' ? undefined : form.amount} step="0.01" value={form.hst_amount} onChange={e => setForm({ ...form, hst_amount: e.target.value })} placeholder="Not recorded"/><small>Enter the HST shown on the receipt, or 0 if none was charged. Leave blank if unknown.</small></label>}
-        <label>
-          Vendor {detectedFields.vendor && <span style={{ color: '#21a977', fontWeight: 'normal', fontSize: '10px' }}>(✨ Auto-detected)</span>}
-          <input name="vendor" value={form.vendor} placeholder="e.g. Petro-Canada" onChange={e => setForm({ ...form, vendor: e.target.value })}/>
+        <VendorInput receipts={receipts} value={form.vendor} detected={detectedFields.vendor && detectedFields.vendor === form.vendor}
+          onChange={vendor => setForm(current => ({ ...current, vendor }))}/>
+        <label>Memo (optional)
+          <textarea className="receipt-memo" name="memo" rows={3} maxLength={1000} placeholder="What was this purchase for?"
+            value={form.memo} onChange={e => setForm({ ...form, memo: e.target.value })}/>
         </label>
       </>
     )}
@@ -565,7 +546,7 @@ function UploadForm({ jobs, setReceiptJobs, type, onSave, onClose, onFiles, back
 
     <footer>
       <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
-      <button className="button" disabled={busy || previewing || !hasUpload || (lineItems.length > 0 && (!itemsReviewed || Number(subtotal) < 0))}>
+      <button className="button" disabled={!!discarding || busy || previewing || !hasUpload || (lineItems.length > 0 && Number(subtotal) < 0)}>
         {busy ? <><LoadingIndicator/>{savePercent == null || savePercent === 100 ? 'Saving receipt...' : 'Uploading ' + savePercent + '%'}</> : previewing ? <><LoadingIndicator/>Processing receipt...</> : 'Confirm & upload'}
       </button>
     </footer>
@@ -701,7 +682,7 @@ export default function App() {
   const uploadDocument = async (form, previewJobId, onUploadProgress, file) => { try { const saved = await api(previewJobId ? `/receipts/from-preview/${previewJobId}` : '/receipts', { method: 'POST', body: form, onUploadProgress }); setReceiptJobs(current => current.filter(job => previewJobId ? job.job_id !== previewJobId : job.file !== file)); setModal(null); flash(saved.onedrive_pending ? 'Receipt saved and queued for OneDrive.' : 'Receipt saved to OneDrive.'); await load(true) } catch (e) { flash(e.message, 'error') } }
   const removeReceipt = async (item) => { if (!confirm(`Delete ${item.filename}?`)) return; try { await api(`/receipts/${item.id}`, { method: 'DELETE' }); flash('Document deleted.'); await load() } catch (e) { flash(e.message, 'error') } }
   const removeUser = async (user) => { if (!confirm(`Delete ${user.full_name}? This action disables their access.`)) return; try { await api(`/configuration/users/${user.id}`, { method: 'DELETE' }); flash('User deleted.'); await load() } catch (e) { flash(e.message, 'error') } }
-  const logout = async () => { try { await api('/auth/logout', { method: 'POST' }) } finally { setReceiptJobs([]); setSession(null) } }
+  const logout = async () => { try { await api('/auth/logout', { method: 'POST' }) } finally { setReceipts([]); setReceiptJobs([]); setSession(null) } }
 
   if (loading) return <div className="loading"><div className="spinner"/><span>Loading Quintyne Realty inc…</span></div>
   if (!session?.user) return <Login onSignedIn={finishGoogleSignIn} onDevLogin={load} error={notice?.type === 'error' ? notice.text : null} />
@@ -734,7 +715,7 @@ export default function App() {
     </nav>
     {modal?.type === 'user' && <Modal title={modal.user ? 'Edit user' : 'Add a user'} onClose={() => setModal(null)}><UserForm roles={roles} user={modal.user} onSave={saveUser} onClose={() => setModal(null)}/></Modal>}
     {modal?.type === 'role' && <Modal title={modal.role ? 'Edit role' : 'Create a role'} onClose={() => setModal(null)}><RoleForm role={modal.role} onSave={saveRole} onClose={() => setModal(null)}/></Modal>}
-    {modal?.type === 'upload' && <Modal title={'Upload receipt'} onClose={() => setModal(null)}><UploadForm setReceiptJobs={setReceiptJobs} jobs={receiptJobs} type={modal.documentType === 'gas-receipt' ? 'receipt' : modal.documentType} forceGas={modal.documentType === 'gas-receipt'} vehicles={vehicles} backgroundJob={modal.backgroundJob} onFiles={startBackgroundReceipts} onSave={uploadDocument} onClose={() => setModal(null)}/></Modal>}
+    {modal?.type === 'upload' && <Modal title={'Upload receipt'} onClose={() => setModal(null)}><UploadForm flash={flash} receipts={can('RECEIPTS_READ') ? receipts : []} setReceiptJobs={setReceiptJobs} jobs={receiptJobs} type={modal.documentType === 'gas-receipt' ? 'receipt' : modal.documentType} forceGas={modal.documentType === 'gas-receipt'} vehicles={vehicles} backgroundJob={modal.backgroundJob} onFiles={startBackgroundReceipts} onSave={uploadDocument} onClose={() => setModal(null)}/></Modal>}
   </div>
 }
 
@@ -748,7 +729,7 @@ function Reports({ summary, year, setYear, receipts, activity, setActivity }) {
   const periods = (year === 'all' ? summary.years : summary.months)?.filter(m => m.income || m.expenses) || []
   const max = Math.max(1, ...periods.flatMap(m => [m.income, m.expenses]))
 
-  return <section><div className="section-head"><div><h2>Profit & loss</h2><p>Weekly, monthly, and yearly totals from uploaded transactions.</p></div><div className="report-filters"><label>Business / industry type<select name="report_business_activity" value={activity} onChange={e => setActivity(e.target.value)}><option value="">All business types</option>{BUSINESS_ACTIVITIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label><label>Year<select name="report_year" value={year} onChange={e => setYear(e.target.value === 'all' ? 'all' : Number(e.target.value))}><option value="all">All years</option>{reportYears.map(value => <option key={value} value={value}>{value}</option>)}</select></label></div></div><div className="stats finance-stats"><article><span>Total income</span><strong className="income">{money(summary.income, summary.currency)}</strong><small>{year === 'all' ? 'All years' : year} recorded income</small></article><article><span>Total expenses</span><strong>{money(summary.expenses, summary.currency)}</strong><small>{year === 'all' ? 'All years' : year} categorized spend</small></article><article><span>Net profit / loss</span><strong className={summary.profit_loss >= 0 ? 'income' : 'loss'}>{money(summary.profit_loss, summary.currency)}</strong><small>Income minus expenses</small></article></div><div className="stats finance-stats"><article><span>HST paid on expenses</span><strong>{money(summary.hst_paid || 0, 'CAD')}</strong><small>Recorded CAD HST for tax credit review</small></article><article><span>HST collected on income</span><strong>{money(summary.hst_collected || 0, 'CAD')}</strong><small>Tracked separately from expense HST</small></article><article><span>Expense receipts missing HST</span><strong>{summary.hst_missing_receipts || 0}</strong><small>Open these receipts to enter the tax amount</small></article></div><p className="tax-review-note">These are recorded amounts, not confirmed input tax credits. Retain the original receipts and review eligibility before claiming.{summary.hst_non_cad_receipts > 0 && ` ${summary.hst_non_cad_receipts} non-CAD receipts are excluded from HST totals.`}</p><div className="report-grid"><article className="panel"><h3>{year === 'all' ? 'Yearly overview' : 'Monthly overview'}</h3><p>Income and expenses by {year === 'all' ? 'year' : 'month'}</p><div className="bars">{periods.length ? periods.map(m => <div className="bar-row" key={year === 'all' ? m.year : m.month}><span>{year === 'all' ? m.year : new Intl.DateTimeFormat(undefined,{month:'short'}).format(new Date(2024,m.month-1))}</span><div><i className="expense-bar" style={{width:`${m.expenses/max*100}%`}}/><i className="income-bar" style={{width:`${m.income/max*100}%`}}/></div><strong>{money(m.income-m.expenses, summary.currency)}</strong></div>) : <Empty text="No transactions in this selection."/>}</div></article><article className="panel"><h3>Expense categories</h3><p>{year === 'all' ? 'Spending across all years' : 'Year-to-date spending'}</p><div className="category-totals">{Object.entries(summary.categories || {}).map(([name,value]) => <div key={name}><span>{categoryLabel(name)}</span><strong>{money(value, summary.currency)}</strong></div>)}</div><h3 className="weekly-title">{year === 'all' ? 'Yearly totals' : 'Weekly totals'}</h3><div className="weekly-list">{(year === 'all' ? summary.years : summary.weeks)?.slice(-6).reverse().map(w => <div key={year === 'all' ? w.year : w.week}><span>{year === 'all' ? w.year : `Week ${w.week}`}</span><strong>{money(w.income-w.expenses, summary.currency)}</strong></div>)}{!(year === 'all' ? summary.years : summary.weeks)?.length && <span className="dim">No activity</span>}</div></article></div></section>
+  return <section><div className="section-head"><div><h2>Profit & loss</h2><p>Income and expenses exclude recorded HST. HST paid and collected are shown separately.</p></div><div className="report-filters"><label>Business / industry type<select name="report_business_activity" value={activity} onChange={e => setActivity(e.target.value)}><option value="">All business types</option>{BUSINESS_ACTIVITIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label><label>Year<select name="report_year" value={year} onChange={e => setYear(e.target.value === 'all' ? 'all' : Number(e.target.value))}><option value="all">All years</option>{reportYears.map(value => <option key={value} value={value}>{value}</option>)}</select></label></div></div><div className="stats finance-stats"><article><span>Total income</span><strong className="income">{money(summary.income, summary.currency)}</strong><small>{year === 'all' ? 'All years' : year} income before HST</small></article><article><span>Business expenses</span><strong>{money(summary.expenses, summary.currency)}</strong><small>{year === 'all' ? 'All years' : year} business subtotal before HST</small></article><article><span>Net profit / loss</span><strong className={summary.profit_loss >= 0 ? 'income' : 'loss'}>{money(summary.profit_loss, summary.currency)}</strong><small>Income minus expenses</small></article></div><div className="stats finance-stats"><article><span>HST paid on expenses</span><strong>{money(summary.hst_paid || 0, 'CAD')}</strong><small>Recorded CAD HST for tax credit review</small></article><article><span>HST collected on income</span><strong>{money(summary.hst_collected || 0, 'CAD')}</strong><small>Tracked separately from expense HST</small></article><article><span>Expense receipts missing HST</span><strong>{summary.hst_missing_receipts || 0}</strong><small>Full amount counted until HST is entered</small></article></div><p className="tax-review-note">These are recorded amounts, not confirmed input tax credits. Retain the original receipts and review eligibility before claiming.{summary.hst_non_cad_receipts > 0 && ` ${summary.hst_non_cad_receipts} non-CAD receipts are excluded from HST totals.`}</p><div className="report-grid"><article className="panel"><h3>{year === 'all' ? 'Yearly overview' : 'Monthly overview'}</h3><p>Income and expenses by {year === 'all' ? 'year' : 'month'}</p><div className="bars">{periods.length ? periods.map(m => <div className="bar-row" key={year === 'all' ? m.year : m.month}><span>{year === 'all' ? m.year : new Intl.DateTimeFormat(undefined,{month:'short'}).format(new Date(2024,m.month-1))}</span><div><i className="expense-bar" style={{width:`${m.expenses/max*100}%`}}/><i className="income-bar" style={{width:`${m.income/max*100}%`}}/></div><strong>{money(m.income-m.expenses, summary.currency)}</strong></div>) : <Empty text="No transactions in this selection."/>}</div></article><article className="panel"><h3>Expense categories before HST</h3><p>{year === 'all' ? 'Spending across all years' : 'Year-to-date spending'}</p><div className="category-totals">{Object.entries(summary.categories || {}).map(([name,value]) => <div key={name}><span>{categoryLabel(name)}</span><strong>{money(value, summary.currency)}</strong></div>)}</div><h3 className="weekly-title">{year === 'all' ? 'Yearly totals' : 'Weekly totals'}</h3><div className="weekly-list">{(year === 'all' ? summary.years : summary.weeks)?.slice(-6).reverse().map(w => <div key={year === 'all' ? w.year : w.week}><span>{year === 'all' ? w.year : `Week ${w.week}`}</span><strong>{money(w.income-w.expenses, summary.currency)}</strong></div>)}{!(year === 'all' ? summary.years : summary.weeks)?.length && <span className="dim">No activity</span>}</div></article></div></section>
 }
 
 function categoryLabel(value) { return CATEGORIES.find(([id]) => id === value)?.[1] || value?.replaceAll('_',' ') || 'Other' }

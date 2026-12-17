@@ -9,11 +9,11 @@ export function waitForReview(path) {
   return pending.get(path)
 }
 
-export default function ReceiptItems({ draftPath, onDraft, review, onChange, currency, original, reviewed, onReview }) {
+export default function ReceiptItems({ draftPath, onDraft, review, onChange, currency, original }) {
   const { items, rate } = review
   const [status, setStatus] = useState('')
   const toggle = index => {
-    const next = { ...review, items: items.map((row, i) => i === index ? { ...row, removed: !row.removed } : row) }
+    const next = { ...review, rate: business.bps / 100, items: items.map((row, i) => i === index ? { ...row, removed: !row.removed } : row) }
     change(next)
     if (!draftPath) {
       setStatus('This change will be saved when you confirm the receipt.')
@@ -32,44 +32,47 @@ export default function ReceiptItems({ draftPath, onDraft, review, onChange, cur
       pending.delete(draftPath)
       setStatus(message)
     }
-    request.then(() => finish('Item selection saved.'), () => finish('Could not save item selection. Confirm the receipt before closing.'))
+    request.then(() => finish(draftPath.startsWith('/receipts/preview/') ? 'Draft saved. Select Confirm & upload to include this receipt in financial reports.' : 'Selection saved as a draft. Select Save receipt details to update financial reports.'), () => finish('Could not save item selection. Confirm the receipt before closing.'))
   }
+  const [editingRate, setEditingRate] = useState(false)
   const business = totals(review)
-  const full = totals(review, true)
-  const change = patch => { onChange({ ...review, ...patch }); onReview(false) }
+  const change = patch => onChange({ ...review, ...patch })
   const update = (index, patch) => change({ items: items.map((row, i) => i === index ? { ...row, ...patch } : row) })
   return <section className="receipt-item-review">
     <h3>Review purchased items</h3>
-    <p>Enter prices before HST and discounts as negative amounts. Uncheck Business for personal items and Taxable for exempt items or tips.</p>
-    {status && <p role="status">{status}</p>}
+    <p>Enter prices before HST and discounts as negative amounts. Select Business for items to include in the total. Uncheck Taxable for exempt items or tips.</p>
+    <div role="status" className="receipt-selection-status">{status || "Removed items stay gray until you select Add back."}</div>
     {items.map((row, i) => <div className={row.removed ? "receipt-item-row is-removed" : "receipt-item-row"} key={i}>
       <div>
         <label className="receipt-item-check"><input type="checkbox" disabled={row.removed} checked={!row.removed && row.included} onChange={e => update(i, { included: e.target.checked })}/>Business</label>
         <label className="receipt-item-check"><input type="checkbox" disabled={row.removed} checked={!row.removed && row.taxable} onChange={e => update(i, { taxable: e.target.checked })}/>Taxable</label>
       </div>
-      <label>Description<input disabled={row.removed} required value={row.description} maxLength={300} onChange={e => update(i, { description: e.target.value })}/></label>
-      <label>Before HST<input disabled={row.removed} required type="number" min="-1000000" max="1000000" step="0.01" value={row.amount} onChange={e => update(i, { amount: e.target.value })}/></label>
+      <label><span className="field-caption">Description</span>{row.removed && <span className="removed-note">Removed from totals</span>}<input disabled={row.removed} required value={row.description} maxLength={300} onChange={e => update(i, { description: e.target.value })}/></label>
+      <label><span className="field-caption">Before HST</span><input disabled={row.removed} required type="number" min="-1000000" max="1000000" step="0.01" value={row.amount} onChange={e => update(i, { amount: e.target.value })}/></label>
       <button type="button" className="button secondary" onClick={() => toggle(i)}>{row.removed ? "Add back" : "Remove"}</button>
     </div>)}
     <button type="button" className="button secondary" disabled={items.length >= 300}
       onClick={() => change({ items: [...items, { description: '', amount: '', included: true, taxable: true }] })}>Add item / discount</button>
     {items.length > 0 && <>
-      <label className="receipt-hst-rate">HST rate (%)<input required type="number" min="0" max="100" step="0.01" value={rate} placeholder="Enter rate" onChange={e => change({ rate: e.target.value })}/>
-        <small>The default is 13%. Change it to match the receipt or enter 0 for no HST. List other taxes separately as non-taxable amounts.</small>
+      <label className="receipt-hst-rate"><span className="field-caption">HST rate (%)</span><input required type="number" min="0" max="100" step="0.01" disabled={business.manual} value={editingRate ? rate : business.bps / 100} placeholder="13" onFocus={() => setEditingRate(true)} onBlur={() => setEditingRate(false)} onChange={e => change({ rate: e.target.value })}/>
+        <small>Defaults to 13%. Enter 0 for no HST.</small>
+      </label>
+      <label className="receipt-hst-rate receipt-hst-amount">
+        <span className="field-caption">Business HST ({currency})</span>
+        <input type="number" inputMode="decimal" min="0" step="0.01" value={review.hst_override ?? ''}
+          placeholder={business.automaticTax} onChange={e => change({ hst_override: e.target.value })}/>
+        <small>Enter the HST charged on business items, including 0. Leave blank to calculate from taxable items.</small>
       </label>
       <div aria-live="polite">
         <dl className="receipt-totals">
           <div><dt>Business subtotal</dt><dd>{business.subtotal} {currency}</dd></div>
-          {rate !== '' && <>
-            <div><dt>Business HST</dt><dd>{business.tax} {currency}</dd></div>
-            <div className="receipt-grand-total"><dt>Business total</dt><dd>{business.total} {currency}</dd></div>
-          </>}
+          <div><dt>Business HST ({business.manual ? 'manual' : `${business.bps / 100}%`})</dt><dd>{business.tax} {currency}</dd></div>
+          <div className="receipt-grand-total"><dt>Business total</dt><dd>{business.total} {currency}</dd></div>
         </dl>
-        {rate !== '' && original != null && original !== '' && Number(full.total) !== Number(original) &&
-          <p role="status">All items including personal purchases total {full.total} {currency}. Check the difference against the original {Number(original).toFixed(2)} {currency}.</p>}
+        {original != null && original !== '' && Number(business.total) !== Number(original) &&
+          <p role="status">Business total is {Math.abs(Number(business.total) - Number(original)).toFixed(2)} {currency} {Number(business.total) < Number(original) ? "below" : "above"} the original receipt total of {Number(original).toFixed(2)} {currency}.</p>}
         {Number(business.subtotal) < 0 && <p role="alert">Discounts exceed the selected purchases.</p>}
       </div>
-      <label className="receipt-item-check"><input required type="checkbox" checked={reviewed} onChange={e => onReview(e.target.checked)}/>I checked the items, discounts and business HST.</label>
     </>}
   </section>
 }
