@@ -83,6 +83,8 @@ Search this file directly for the relevant selector or entry point.
 
 ## `src/receiptMath.js`
 
+Verified receipt HST applies only to the unchanged full selection. Manual HST takes priority.
+
 Blank hst_override uses automatic HST. Zero is an explicit override.
 
 - L1 `reviewReceipt`

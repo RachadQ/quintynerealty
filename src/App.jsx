@@ -312,12 +312,12 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
     fuel_litres: restored.suggested_fuel_litres || restored.suggested_litres || '',
     ocr_text_override: restored.ocr_text || '',
   })
-  const [review, setReview] = useState(() => backgroundJob?.review_draft || reviewReceipt(restored))
+  const [reviewState, setReviewState] = useState(() => backgroundJob?.review_draft || reviewReceipt(restored))
   const draftPath = previewId && `/receipts/preview/${previewId}/review`
-  const lineItems = review.items
+  const lineItems = reviewState.items
   const [receiptTotal, setReceiptTotal] = useState(restored.suggested_amount ?? '')
   const [itemMessage, setItemMessage] = useState(restored.item_review_message || '')
-  const { total: businessTotal, tax: businessHst, subtotal } = totals(review)
+
   const [file, setFile] = useState(backgroundJob?.file || null)
   const [busy, setBusy] = useState(false)
   const [previewing, setPreviewing] = useState(['queued', 'processing'].includes(backgroundJob?.status))
@@ -333,11 +333,11 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
     const filesArray = Array.from(selectedList)
     const primaryFile = filesArray[0]
     setBatch(filesArray.slice(0, 20))
-    setReview(reviewReceipt({}))
+    setReviewState(reviewReceipt({}))
     setReceiptTotal('')
     setItemMessage('')
     setPreviewId(undefined)
-    setForm(current => ({ ...current, memo: '' }))
+    setForm(current => ({ ...current, memo: '', hst_amount: '', amount: '' }))
     setFile(primaryFile)
     setPreviewing(true)
     setPreviewReady(false)
@@ -347,6 +347,9 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
 
   const primary = batch.length ? jobs.find(row => row.file === batch[0]) : undefined
   const job = primary || jobs.find(item => item.job_id === previewId)
+  const hstCheck = job?.preview?.hst_check
+  const review = { ...reviewState, hstCheck, receiptTotal, scannedItems: job?.preview?.line_items }
+  const { total: businessTotal, tax: businessHst, subtotal } = totals(review)
   useEffect(() => {
     if (!previewing) return
     if (job && !['waiting', 'uploading', 'storing', 'upload_failed'].includes(job.status)) setPreviewId(job.job_id)
@@ -371,7 +374,7 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
       return
     }
     const result = job.preview || {}
-    setReview(current => job.review_draft || ({ ...reviewReceipt(result), rate: current.rate }))
+    setReviewState(current => job.review_draft || ({ ...reviewReceipt(result), rate: current.rate }))
     setReceiptTotal(result.suggested_amount ?? '')
     setItemMessage(result.item_review_message || '')
     const extractedLitres = result.suggested_fuel_litres || result.suggested_litres || ''
@@ -499,7 +502,7 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
       {!previewing && <ReceiptItems draftPath={draftPath}
         onDraft={draft => setReceiptJobs(rows => rows.map(row => row.job_id === previewId ? { ...row, review_draft: draft } : row))}
         review={review} onChange={next => {
-        setReview(next)
+        setReviewState({ items: next.items, rate: next.rate, hst_override: next.hst_override })
         if (!next.items.length) setForm(current => ({ ...current, amount: '0.00', hst_amount: '0.00' }))
       }} currency={form.currency} original={receiptTotal}/> }
     </section>

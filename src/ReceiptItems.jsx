@@ -19,9 +19,10 @@ export default function ReceiptItems({ draftPath, onDraft, review, onChange, cur
       setStatus('This change will be saved when you confirm the receipt.')
       return
     }
-    onDraft(next)
+    const draft = { items: next.items, rate: next.rate, hst_override: next.hst_override }
+    onDraft(draft)
     setStatus('Saving item selection...')
-    const body = JSON.stringify(next)
+    const body = JSON.stringify(draft)
     const save = async () => {
       await api(draftPath, { method: 'PATCH', body, keepalive: body.length < 30000 })
     }
@@ -36,10 +37,19 @@ export default function ReceiptItems({ draftPath, onDraft, review, onChange, cur
   }
   const [editingRate, setEditingRate] = useState(false)
   const business = totals(review)
+  const check = review.hstCheck
   const change = patch => onChange({ ...review, ...patch })
   const update = (index, patch) => change({ items: items.map((row, i) => i === index ? { ...row, ...patch } : row) })
   return <section className="receipt-item-review">
     <h3>Review purchased items</h3>
+    {check && <div className="receipt-tax-check" role="status">
+      <strong>Check the HST breakdown</strong>
+      <div>{check.rows.map(row => row.base.toFixed(2) + ' ' + currency + ' at ' + row.rate + '%').join(' + ')}
+        {check.subtotal != null && <> ? Receipt subtotal {check.subtotal.toFixed(2)} {currency}</>}</div>
+      {!check.verified ? 'Could not verify the tax against the receipt total. Check the taxable items and enter the actual HST.' :
+        <>Receipt HST is {check.tax.toFixed(2)} {currency}. {business.usePrinted ? 'Applied to the full receipt.' :
+          items.length ? 'Check Business HST for your selected items.' : 'Check the HST amount below.'}</>}
+    </div>}
     <p>Enter prices before HST and discounts as negative amounts. Select Business for items to include in the total. Uncheck Taxable for exempt items or tips.</p>
     <div role="status" className="receipt-selection-status">{status || "Removed items stay gray until you select Add back."}</div>
     {items.map((row, i) => <div className={row.removed ? "receipt-item-row is-removed" : "receipt-item-row"} key={i}>
@@ -55,7 +65,7 @@ export default function ReceiptItems({ draftPath, onDraft, review, onChange, cur
       onClick={() => change({ items: [...items, { description: '', amount: '', included: true, taxable: true }] })}>Add item / discount</button>
     {items.length > 0 && <>
       <label className="receipt-hst-rate"><span className="field-caption">HST rate (%)</span><input required type="number" min="0" max="100" step="0.01" disabled={business.manual} value={editingRate ? rate : business.bps / 100} placeholder="13" onFocus={() => setEditingRate(true)} onBlur={() => setEditingRate(false)} onChange={e => change({ rate: e.target.value })}/>
-        <small>Defaults to 13%. Enter 0 for no HST.</small>
+        <small>{business.usePrinted ? 'Using receipt HST. Change the rate to recalculate from items.' : 'Defaults to 13%. Enter 0 for no HST.'}</small>
       </label>
       <label className="receipt-hst-rate receipt-hst-amount">
         <span className="field-caption">Business HST ({currency})</span>
@@ -66,7 +76,7 @@ export default function ReceiptItems({ draftPath, onDraft, review, onChange, cur
       <div aria-live="polite">
         <dl className="receipt-totals">
           <div><dt>Business subtotal</dt><dd>{business.subtotal} {currency}</dd></div>
-          <div><dt>Business HST ({business.manual ? 'manual' : `${business.bps / 100}%`})</dt><dd>{business.tax} {currency}</dd></div>
+          <div><dt>Business HST ({business.manual ? 'manual' : business.usePrinted ? 'receipt' : `${business.bps / 100}%`})</dt><dd>{business.tax} {currency}</dd></div>
           <div className="receipt-grand-total"><dt>Business total</dt><dd>{business.total} {currency}</dd></div>
         </dl>
         {original != null && original !== '' && Number(business.total) !== Number(original) &&

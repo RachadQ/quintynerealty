@@ -1203,3 +1203,8 @@ label:has(> :required:enabled) > .field-caption::after {
   .receipt-previews .upload-retry { width: 100%; gap: 8px }
   .receipt-previews .upload-retry button { min-width: 100px; padding-inline: 8px }
 }
+
+.receipt-tax-check {
+  background: #fff7e0; color: #684207; border-left: 4px solid #d99824;
+  padding: 12px; line-height: 1.5; overflow-wrap: anywhere;
+}
