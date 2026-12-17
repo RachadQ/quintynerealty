@@ -1,6 +1,6 @@
 import ReceiptImage from './ReceiptImage.jsx'
 import VendorInput from './VendorInput.jsx'
-import { LoadingIndicator, ReceiptProgress, useReceiptProgress } from './ReceiptProgress.jsx'
+import { LoadingIndicator, ReceiptProgress, useReceiptProgress, useReceiptActivity, mergePreviews } from './ReceiptProgress.jsx'
 import ReceiptItems, { waitForReview } from './ReceiptItems'
 import { reviewReceipt, totals, itemPayload } from './receiptMath'
 import ReceiptsView, { usePreviewDeletion } from './ReceiptsView.jsx'
@@ -596,10 +596,7 @@ export default function App() {
       if (canFrom(bootstrap, 'RECEIPTS_CREATE')) {
         try {
           const savedJobs = await api('/receipts/preview-jobs', { cache: 'no-store' })
-          setReceiptJobs(current => [
-            ...current.filter(row => ['waiting', 'uploading', 'storing', 'upload_failed'].includes(row.status) || (row.file && ['queued', 'processing'].includes(row.status) && !savedJobs.some(job => job.job_id === row.job_id))),
-            ...savedJobs.map(job => ({ ...job, file: current.find(row => row.job_id === job.job_id)?.file })),
-          ])
+          setReceiptJobs(current => mergePreviews(current, savedJobs, true))
         } catch {
           dataUnavailable = true
         }
@@ -641,11 +638,13 @@ export default function App() {
       api('/audit-logs?limit=100').then(setLogs).catch(() => {})
     }
     return () => { cancelled = true }
-  }, [view, session, reportYear, reportActivity, users.length, roles.length, logs.length])
+  }, [view, session, reportYear, reportActivity, receipts, users.length, roles.length, logs.length])
 
   useEffect(() => { load() }, [load])
   useEffect(() => { if (!session) return; const timer = setInterval(() => api('/auth/heartbeat', { method: 'POST' }).catch(() => setSession(null)), 10 * 60 * 1000); return () => clearInterval(timer) }, [session])
   useReceiptProgress(receiptJobs, setReceiptJobs)
+  const activityOffline = useReceiptActivity(session, can('RECEIPTS_READ'), can('RECEIPTS_CREATE'),
+    receiptJobs, setReceiptJobs, receipts, setReceipts)
   const filteredUsers = useMemo(() => users.filter(u => `${u.full_name} ${u.email}`.toLowerCase().includes(query.toLowerCase())), [users, query])
   const flash = (text, type = 'success') => { setNotice({ text, type }); setTimeout(() => setNotice(null), 3500) }
   const saveUser = async (form) => { try { if (modal.user) await api(`/configuration/users/${modal.user.id}`, { method: 'PATCH', body: JSON.stringify(form) }); else await api('/configuration/users', { method: 'POST', body: JSON.stringify(form) }); setModal(null); flash('User saved successfully.'); const u = await api('/configuration/users'); setUsers(u) } catch (e) { flash(e.message, 'error') } }
@@ -692,6 +691,13 @@ export default function App() {
 
   const changeView = (next) => { setView(next); setMobileMenu(false); window.scrollTo({ top: 0, behavior: 'smooth' }) }
   const activeJobCount = receiptJobs.filter(job => ['waiting', 'uploading', 'storing', 'queued', 'processing', 'confirming'].includes(job.status)).length
+  const readyCount = receiptJobs.filter(job => job.status === 'completed').length
+  const failedCount = receiptJobs.filter(job => ['failed', 'upload_failed'].includes(job.status)).length
+  const receiptStatus = [
+    activeJobCount && `${activeJobCount} in progress`,
+    readyCount && `${readyCount} ready for review`,
+    failedCount && `${failedCount} need attention`,
+  ].filter(Boolean).join(' / ')
   return <div className="shell">
     <aside>
       <div className="brand"><img className="brand-logo small" src={companyLogo} alt="Quintyne Realty inc"/><div><strong>Quintyne Realty inc</strong><span>Administration</span></div></div>
@@ -701,6 +707,11 @@ export default function App() {
     <header className="mobile-header"><img className="brand-logo small" src={companyLogo} alt="Quintyne Realty inc"/><div><strong>Quintyne Realty inc</strong><span>{NAV.find(n => n[0] === view)?.[1]}</span></div><button onClick={logout} aria-label="Sign out">↪</button></header>
     <main className="content">
       <header className="topbar"><div><p className="eyebrow">ADMINISTRATION PORTAL</p><h1>{NAV.find(n => n[0] === view)?.[1]}</h1></div><div className={`live ${activeJobCount ? 'processing' : ''}`}><i/> {activeJobCount ? `Processing ${activeJobCount} receipt${activeJobCount > 1 ? 's' : ''}…` : 'Secure session'}</div></header>
+      {can('RECEIPTS_READ') && activityOffline && <p role="status">Receipt updates paused. Retrying automatically.</p>}
+      {view !== 'receipts' && can('RECEIPTS_READ') && receiptStatus && <button type="button"
+        className="button secondary receipt-activity" aria-live="polite" onClick={() => changeView('receipts')}>
+        Receipts &middot; {receiptStatus}
+      </button>}
       {notice && <div className={`notice ${notice.type}`}>{notice.text}<button onClick={() => setNotice(null)}>×</button></div>}
       {view === 'overview' && <Overview users={users} roles={roles} logs={logs} user={session.user} setView={setView} />}
       {view === 'users' && <section><div className="section-head"><div><h2>People with access</h2><p>Manage accounts, roles, and activation status.</p></div>{can('CONFIG_USERS_CREATE') && <button className="button" onClick={() => setModal({ type: 'user' })}>+ Add user</button>}</div><div className="toolbar"><input name="user_search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search users…"/><span>{filteredUsers.length} users</span></div><div className="table-wrap"><table><thead><tr><th>User</th><th>Roles</th><th>Status</th><th/></tr></thead><tbody>{filteredUsers.map(u => <tr key={u.id}><td><div className="person"><div className="avatar soft">{initials(u.full_name)}</div><div><strong>{u.full_name}</strong><span>{u.email}</span></div></div></td><td>{u.is_super_admin ? <span className="tag purple">Super admin</span> : u.role_ids?.length ? <span className="tag">{u.role_ids.length} role{u.role_ids.length > 1 ? 's' : ''}</span> : <span className="dim">No role</span>}</td><td><span className={`status ${u.is_active ? 'on' : 'off'}`}>{u.is_active ? 'Active' : 'Inactive'}</span></td><td className="actions">{can('CONFIG_USERS_UPDATE') && <button onClick={() => setModal({ type: 'user', user: u })}>Edit</button>}{can('CONFIG_USERS_DELETE') && u.id !== session.user.id && <button className="danger-link" onClick={() => removeUser(u)}>Delete</button>}</td></tr>)}</tbody></table>{!filteredUsers.length && <Empty text="No users match your search."/>}</div></section>}

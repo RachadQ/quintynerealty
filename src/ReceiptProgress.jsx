@@ -73,7 +73,7 @@ export function useReceiptProgress(jobs, setJobs) {
       for (let i = 0; i < active.length; i += 50) {
         const ids = active.slice(i, i + 50).map(job => job.job_id)
         try {
-          const rows = await api('/receipts/preview-jobs?ids=' + ids.join(','), { signal: controller.signal })
+          const rows = await api('/receipts/preview-jobs?ids=' + ids.join(','), { signal: controller.signal, cache: 'no-store' })
           for (const id of ids) updates.set(id, null)
           for (const row of rows) updates.set(row.job_id, { ...row, offline: false })
         } catch {
@@ -89,4 +89,68 @@ export function useReceiptProgress(jobs, setJobs) {
     timer = setTimeout(poll, active.some(job => job.offline) ? 4000 : 1500)
     return () => { clearTimeout(timer); controller.abort() }
   }, [pollKey, setJobs])
+}
+
+
+const localUpload = row => ['waiting', 'uploading', 'storing', 'upload_failed'].includes(row.status)
+
+export function mergePreviews(current, saved, preserveActive = false) {
+  const existing = new Map(current.map(row => [row.job_id, row]))
+  const ids = new Set(saved.map(row => row.job_id))
+  const local = current.filter(row => localUpload(row) || (preserveActive && row.file &&
+    ['queued', 'processing'].includes(row.status) && !ids.has(row.job_id)))
+  return [...local, ...saved.map(row => ({ ...row, file: existing.get(row.job_id)?.file }))]
+}
+
+// The fast poll above handles known jobs. Discover uploads from other devices
+// even when this tab has no jobs, without resetting the open review form.
+export function useReceiptActivity(session, canRead, canCreate, jobs, setJobs, receipts, setReceipts) {
+  const latest = useRef()
+  latest.current = { jobs, receipts }
+  const [offline, setOffline] = useState(false)
+  useEffect(() => {
+    if (!session || !canRead) return
+    const controller = new AbortController()
+    const options = { signal: controller.signal, cache: 'no-store' }
+    let pending = false
+    async function refresh() {
+      if (pending || document.hidden || controller.signal.aborted) return
+      pending = true
+      const before = latest.current
+      try {
+        const activity = await api('/receipts/activity', options)
+        if (controller.signal.aborted) return
+        const known = before.jobs.filter(row => !localUpload(row))
+        const changed = known.length !== Object.keys(activity.previews).length ||
+          known.some(row => activity.previews[row.job_id] !== row.status)
+        const lastUpdate = before.receipts.reduce((last, row) => Math.max(last, Date.parse(row.updated_at) || 0), 0)
+        const savedChanged = activity.count !== before.receipts.length || (Date.parse(activity.latest) || 0) !== lastUpdate
+        await Promise.all([
+          canCreate && changed && api('/receipts/preview-jobs', options).then(rows => {
+            if (!controller.signal.aborted) setJobs(current => current === before.jobs ? mergePreviews(current, rows) : current)
+          }),
+          savedChanged && api('/receipts', options).then(rows => {
+            if (!controller.signal.aborted) setReceipts(current => current === before.receipts ? rows : current)
+          }),
+        ])
+        if (!controller.signal.aborted) setOffline(false)
+      } catch {
+        if (!controller.signal.aborted) setOffline(true)
+      } finally {
+        pending = false
+      }
+    }
+    const timer = setInterval(refresh, 10000)
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('focus', refresh)
+    window.addEventListener('online', refresh)
+    return () => {
+      controller.abort()
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener('online', refresh)
+    }
+  }, [session, canRead, canCreate, setJobs, setReceipts])
+  return offline
 }

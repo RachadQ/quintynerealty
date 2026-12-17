@@ -119,6 +119,8 @@ Blank hst_override uses automatic HST. Zero is an explicit override.
 
 ## `src/ReceiptProgress.jsx`
 
+useReceiptActivity checks for changes across devices and mergePreviews retains local uploads.
+
 - L4 `labels`
 - L17 `LoadingIndicator`
 - L21 `ReceiptProgress`
