@@ -19,7 +19,7 @@ export function usePreviewDeletion(onDismiss) {
     try {
       const result = await api(`/receipts/preview/${preview.job_id}`, { method: 'DELETE' })
       onDismiss(preview.job_id, result.cleanup_pending)
-      if (result.cleanup_pending) setDiscardMessage('Preview deleted. Temporary OneDrive cleanup will retry automatically.')
+      if (result.cleanup_pending) setDiscardMessage('Preview deleted. File cleanup will retry automatically.')
     } catch (error) {
       setDiscardMessage(error.message)
     } finally {
@@ -113,7 +113,7 @@ export default function ReceiptsView({ items, onReceipts, previews, onDismiss, c
     <div className="receipt-filters form-row"><label>Business / industry type<select value={activity} onChange={e => setActivity(e.target.value)}><option value="">All business types</option>{BUSINESS_ACTIVITIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label><label>Search receipts<input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Vendor or filename"/></label></div>
     {can('RECEIPTS_CREATE') && <DropZone multiple icon="🧾" title="Scan or drop receipts here" subtitle="Upload up to 20 receipts, review OCR, then confirm" onFilesSelected={onFiles}/>}
     {discardMessage && <p role="status">{discardMessage}</p>}
-    {can('RECEIPTS_CREATE') && previews.length > 0 && <section className="receipt-previews panel"><h3>Receipt previews ({previews.length})</h3><p>Previews expire one hour after upload. Open Review and select Confirm &amp; upload to include a receipt in financial reports.</p>{previews.map(preview => <div className={`background-job ${preview.status}`} key={preview.job_id}><div><strong>{preview.filename}</strong><ReceiptProgress job={preview}/>
+    {can('RECEIPTS_CREATE') && previews.length > 0 && <section className="receipt-previews panel"><h3>Pending review ({previews.length})</h3><p>Receipts stay here until you confirm or delete them. Select Review, then Confirm &amp; upload to include a receipt in financial reports.</p>{previews.map(preview => <div className={`background-job ${preview.status}`} key={preview.job_id}><div><strong>{preview.filename}</strong><ReceiptProgress job={preview}/>
         {preview.staged && <small>Temporary OneDrive copy</small>}</div> {preview.status === 'upload_failed' ? <div className="upload-retry">
         <button className="button secondary" onClick={() => onFiles([preview.file])}>Retry</button>
         <button className="button secondary" onClick={() => onDismiss(preview.job_id)}>Dismiss</button>

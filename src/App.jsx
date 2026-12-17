@@ -363,7 +363,7 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
     if (!job) {
       setPreviewId(undefined)
       setPreviewing(false)
-      setOcrMessage('Preview expired. Select the file again or enter details manually.')
+      setOcrMessage('Preview unavailable. Select the file again or enter details manually.')
       return
     }
     if (!['completed', 'failed'].includes(job.status)) return
@@ -410,7 +410,7 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
   const { discard, discarding, discardMessage } = usePreviewDeletion((id, pending) => {
     setReceiptJobs(rows => rows.filter(row => row.job_id !== id))
     onClose()
-    flash(pending ? 'Preview deleted. Temporary OneDrive cleanup will retry automatically.' : 'Preview deleted.')
+    flash(pending ? 'Preview deleted. File cleanup will retry automatically.' : 'Preview deleted.')
   })
 
   const submit = async (event) => {

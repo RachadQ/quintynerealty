@@ -41,7 +41,7 @@ export default function ReceiptImage({ file, jobId }) {
             break
           }
           if (err.status === 404) {
-            message = 'Preview missing or expired. Select the receipt again.'
+            message = 'Preview unavailable. Select the receipt again.'
             break
           }
           if (err.name !== 'EncodingError') message = 'Could not load the preview. Check your connection and retry.'

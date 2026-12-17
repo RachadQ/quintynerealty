@@ -39,7 +39,7 @@ export function ReceiptProgress({ job }) {
     {percent != null && <progress aria-label={'Upload progress for ' + job.filename} max="100" value={percent}/>}
     <small>{Math.floor(seconds / 60)}m {seconds % 60}s elapsed</small>
     {seconds >= 15 && !job.offline && ['queued', 'processing'].includes(job.status) &&
-      <small>You can return to Receipts later. Previews expire one hour after upload.</small>}
+      <small>You can return to Pending review later.</small>}
   </div>
 }
 
