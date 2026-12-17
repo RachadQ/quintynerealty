@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import VendingProducts from './VendingProducts.jsx'
 import LocationMap from './LocationMap.jsx'
 import { geocodeGoogleAddress, googleMapsConfigured } from './googleMaps.js'
 import { api } from './api.js'
@@ -9,6 +10,7 @@ const blank = { name: '', address: '', notes: '', latitude: null, longitude: nul
 const hasPoint = machine => Number.isFinite(machine.latitude) && Number.isFinite(machine.longitude)
 
 export default function VendingMachines({ can, Modal }) {
+  const [pricing, setPricing] = useState(false)
   const [machines, setMachines] = useState([])
   const locationMap = useRef(null)
   const [focusVersion, setFocusVersion] = useState(0)
@@ -54,6 +56,13 @@ export default function VendingMachines({ can, Modal }) {
     finally { setBusy(false) }
   }
   return <section className="vending-view">
+    <div className="vending-switch" role="group" aria-label="Vending sections">
+      <button type="button" aria-pressed={!pricing} onClick={() => setPricing(false)}>Machines</button>
+      <button type="button" aria-pressed={pricing} onClick={() => setPricing(true)}>Products &amp; pricing</button>
+    </div>
+    {pricing && error && <p role="alert">{error}</p>}
+    {pricing && <VendingProducts can={can} machines={machines}/>}
+    {!pricing && <>
     <div className="section-head"><div><h2>Vending machine library</h2><p>All your machines, mapped by address.</p></div>{can('RECEIPTS_CREATE') && <button className="button" onClick={() => open(null)}>+ Add machine</button>}</div>
     {success && <p role="status">{success}</p>}
     {error && <p className="rfi-error" role="alert">{error}</p>}
@@ -77,5 +86,6 @@ export default function VendingMachines({ can, Modal }) {
       {formError && <p className="rfi-error" role="alert">{formError}</p>}
       <footer><button type="button" className="button secondary" disabled={busy} onClick={close}>Cancel</button><button className="button" disabled={busy || resolvingAddress}>{resolvingAddress ? 'Finding address...' : busy ? 'Saving location...' : 'Save machine'}</button></footer>
     </form></Modal>}
+    </>}
   </section>
 }

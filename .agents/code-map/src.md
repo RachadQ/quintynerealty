@@ -111,6 +111,10 @@ Blank hst_override uses automatic HST. Zero is an explicit override.
 
 - L1 `validateSession`
 
+## `src/VendingProducts.jsx`
+
+Product pricing calculator and saved product library. `src/vendingPricing.js` converts form values into cents and basis points and calculates prices and margins.
+
 ## `src/VendingMachines.jsx`
 
 - L8 `blank`
