@@ -95,7 +95,7 @@ Blank hst_override uses automatic HST. Zero is an explicit override.
 
 ## `src/ReceiptsView.jsx`
 
-- `usePreviewDeletion` confirms and deletes temporary receipts from the list and upload form.
+- `usePreviewDeletion` confirms and deletes temporary receipts from the list and upload form. It checks for stale rows on delete conflicts.
 
 - L8 `money`
 - L9 `date`

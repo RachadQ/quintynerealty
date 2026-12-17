@@ -407,10 +407,10 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
     setOcrMessage(result.message || successMsg)
   }, [job, previewId, previewing, forceGas, batch])
 
-  const { discard, discarding, discardMessage } = usePreviewDeletion((id, pending) => {
+  const { discard, discarding, discardMessage } = usePreviewDeletion((id, message) => {
     setReceiptJobs(rows => rows.filter(row => row.job_id !== id))
     onClose()
-    flash(pending ? 'Preview deleted. File cleanup will retry automatically.' : 'Preview deleted.')
+    flash(message)
   })
 
   const submit = async (event) => {
@@ -595,7 +595,7 @@ export default function App() {
       let dataUnavailable = results.some(result => result.status === 'rejected')
       if (canFrom(bootstrap, 'RECEIPTS_CREATE')) {
         try {
-          const savedJobs = await api('/receipts/preview-jobs')
+          const savedJobs = await api('/receipts/preview-jobs', { cache: 'no-store' })
           setReceiptJobs(current => [
             ...current.filter(row => ['waiting', 'uploading', 'storing', 'upload_failed'].includes(row.status) || (row.file && ['queued', 'processing'].includes(row.status) && !savedJobs.some(job => job.job_id === row.job_id))),
             ...savedJobs.map(job => ({ ...job, file: current.find(row => row.job_id === job.job_id)?.file })),

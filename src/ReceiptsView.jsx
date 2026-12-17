@@ -17,9 +17,21 @@ export function usePreviewDeletion(onDismiss) {
     setDiscarding(preview.job_id)
     setDiscardMessage('')
     try {
-      const result = await api(`/receipts/preview/${preview.job_id}`, { method: 'DELETE' })
-      onDismiss(preview.job_id, result.cleanup_pending)
-      if (result.cleanup_pending) setDiscardMessage('Preview deleted. File cleanup will retry automatically.')
+      const id = preview.job_id
+      let result
+      try {
+        result = await api(`/receipts/preview/${id}`, { method: 'DELETE' })
+      } catch (error) {
+        // Older servers also report 409 for a preview that no longer exists.
+        if (![404, 409].includes(error.status)) throw error
+        const jobs = await api(`/receipts/preview-jobs?ids=${encodeURIComponent(id)}`, { cache: 'no-store' })
+        if (!Array.isArray(jobs) || jobs.length) throw error
+        result = { already_absent: true }
+      }
+      const message = result.cleanup_pending ? 'Preview removed. File cleanup is pending.'
+        : result.already_absent ? 'This preview was already gone. Removed it from Pending review.' : 'Preview deleted.'
+      onDismiss(id, message)
+      setDiscardMessage(message)
     } catch (error) {
       setDiscardMessage(error.message)
     } finally {
