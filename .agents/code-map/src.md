@@ -23,7 +23,7 @@
 - L152 `RoleForm`
 - L164 `CATEGORIES`
 - L169 `DropZone`
-- L296 `UploadForm` reuses the original preview for Re-extract and disables confirmation during processing.
+- L296 `UploadForm` requires an explicit business type for each new receipt. It reuses the original preview for Re-extract and disables confirmation during processing.
 - L544 `App`
 - L710 `Reports`
 - L722 `categoryLabel`
@@ -74,6 +74,10 @@ Search this file directly for the relevant selector or entry point.
 - L7 `addressText`
 - L14 `googleSuggestion`
 - L21 `PlaceInput`
+
+## `src/ReceiptCategory.jsx`
+
+ReceiptCategory loads shared choices and creates a category without submitting the receipt.
 
 ## `src/ReceiptItems.jsx`
 

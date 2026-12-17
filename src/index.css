@@ -1215,3 +1215,11 @@ label:has(> :required:enabled) > .field-caption::after {
 
 .form .preview-actions { display: flex; flex-wrap: wrap; gap: 10px }
 .form .preview-actions .button { flex: 1 1 140px; min-height: 48px; white-space: normal }
+.form select[name="business_activity"] { min-height: 48px }
+
+.form .receipt-category { min-width: 0; display: grid; gap: 8px; align-content: start; overflow-wrap: anywhere }
+.form .receipt-category label { min-width: 0; font-size: 13px; font-weight: 600 }
+.form .receipt-category select, .form .receipt-category input { min-width: 0; max-width: 100%; min-height: 48px; font-size: 16px }
+.form .receipt-category > button { justify-self: start; min-height: 44px }
+.form .receipt-category .preview-actions .button { min-width: 0; max-width: 100% }
+.category-totals span, .doc-meta span { overflow-wrap: anywhere; min-width: 0 }

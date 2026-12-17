@@ -1,3 +1,4 @@
+import ReceiptCategory from './ReceiptCategory.jsx'
 import ReceiptImage from './ReceiptImage.jsx'
 import VendorInput from './VendorInput.jsx'
 import { LoadingIndicator, ReceiptProgress, useReceiptProgress, useReceiptActivity, mergePreviews } from './ReceiptProgress.jsx'
@@ -307,11 +308,13 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
     vendor: restored.suggested_vendor || '',
     memo: '',
     currency: (restored.suggested_currency && restored.suggested_currency !== 'CHF') ? restored.suggested_currency : 'CAD',
-    business_activity: 'other',
+    business_activity: '',
     vehicle_id: vehicles.find(vehicle => vehicle.is_default)?.id || '',
     fuel_litres: restored.suggested_fuel_litres || restored.suggested_litres || '',
     ocr_text_override: restored.ocr_text || '',
   })
+  const [addingCategory, setAddingCategory] = useState(false)
+  const categoryChosen = useRef(false)
   const [reviewState, setReviewState] = useState(() => backgroundJob?.review_draft || reviewReceipt(restored))
   const draftPath = previewId && `/receipts/preview/${previewId}/review`
   const lineItems = reviewState.items
@@ -340,7 +343,7 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
     setReceiptTotal('')
     setItemMessage('')
     setPreviewId(undefined)
-    setForm(current => ({ ...current, memo: '', hst_amount: '', amount: '' }))
+    setForm(current => ({ ...current, business_activity: '', memo: '', hst_amount: '', amount: '' }))
     setFile(primaryFile)
     setPreviewing(true)
     setPreviewReady(false)
@@ -404,7 +407,7 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
       amount: retrying ? (result.suggested_amount ?? '') : current.amount || result.suggested_amount || '',
       hst_amount: !retrying && current.hst_amount !== '' ? current.hst_amount : (result.suggested_hst_amount ?? ''),
       incurred_at: retrying ? current.incurred_at : result.suggested_date || current.incurred_at,
-      category: retrying ? current.category : isGas ? 'gas' : (result.suggested_category || current.category),
+      category: retrying || categoryChosen.current ? current.category : isGas ? 'gas' : (result.suggested_category || current.category),
       currency: (result.suggested_currency && result.suggested_currency !== 'CHF') ? result.suggested_currency : (current.currency || 'CAD'),
       fuel_litres: current.fuel_litres || extractedLitres,
       transaction_type: retrying ? current.transaction_type : result.suggested_transaction_type || current.transaction_type,
@@ -440,7 +443,7 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
 
   const submit = async (event) => {
     event.preventDefault()
-    if (discarding || retrying || previewing || busy) return
+    if (addingCategory || discarding || retrying || previewing || busy) return
     setBusy(true)
     setSavePercent(null)
     const data = new FormData()
@@ -537,11 +540,21 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
         if (!next.items.length) setForm(current => ({ ...current, amount: '0.00', hst_amount: '0.00' }))
       }} currency={form.currency} original={receiptTotal}/> }
     </section>}
-    <label>Business / industry type<select name="business_activity" value={form.business_activity} onChange={e => setForm({ ...form, business_activity: e.target.value })}>{BUSINESS_ACTIVITIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+    <label><span className="field-caption">Business / industry type</span>
+      <select required name="business_activity" value={form.business_activity}
+        onChange={e => setForm({ ...form, business_activity: e.target.value })}>
+        <option value="" disabled>Select a business type</option>
+        {BUSINESS_ACTIVITIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select>
+    </label>
 
     <div className="form-row">
       <label><span className="field-caption">Date</span><input name="incurred_at" required type="date" value={form.incurred_at} onChange={e => setForm({ ...form, incurred_at: e.target.value })}/></label>
-      <label>Category<select name="category" value={form.category} onChange={e => setForm({ ...form, category: e.target.value })}>{CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+      <ReceiptCategory defaults={CATEGORIES} value={form.category} adding={addingCategory} setAdding={setAddingCategory}
+        disabled={busy || !!discarding || retrying} onChange={category => {
+          categoryChosen.current = true
+          setForm(current => ({ ...current, category }))
+        }}/>
     </div>
 
     {type === 'receipt' && form.category === 'gas' && (
@@ -580,7 +593,7 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
 
     <footer>
       <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
-      <button className="button" disabled={!!discarding || retrying || busy || previewing || !hasUpload || (lineItems.length > 0 && Number(subtotal) < 0)}>
+      <button className="button" disabled={addingCategory || !!discarding || retrying || busy || previewing || !hasUpload || (lineItems.length > 0 && Number(subtotal) < 0)}>
         {busy ? <><LoadingIndicator/>{savePercent == null || savePercent === 100 ? 'Saving receipt...' : 'Uploading ' + savePercent + '%'}</> : previewing ? <><LoadingIndicator/>Processing receipt...</> : 'Confirm & upload'}
       </button>
     </footer>
@@ -774,7 +787,7 @@ function Reports({ summary, year, setYear, receipts, activity, setActivity }) {
   const periods = (year === 'all' ? summary.years : summary.months)?.filter(m => m.income || m.expenses) || []
   const max = Math.max(1, ...periods.flatMap(m => [m.income, m.expenses]))
 
-  return <section><div className="section-head"><div><h2>Profit & loss</h2><p>Income and expenses exclude recorded HST. HST paid and collected are shown separately.</p></div><div className="report-filters"><label>Business / industry type<select name="report_business_activity" value={activity} onChange={e => setActivity(e.target.value)}><option value="">All business types</option>{BUSINESS_ACTIVITIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label><label>Year<select name="report_year" value={year} onChange={e => setYear(e.target.value === 'all' ? 'all' : Number(e.target.value))}><option value="all">All years</option>{reportYears.map(value => <option key={value} value={value}>{value}</option>)}</select></label></div></div><div className="stats finance-stats"><article><span>Total income</span><strong className="income">{money(summary.income, summary.currency)}</strong><small>{year === 'all' ? 'All years' : year} income before HST</small></article><article><span>Business expenses</span><strong>{money(summary.expenses, summary.currency)}</strong><small>{year === 'all' ? 'All years' : year} business subtotal before HST</small></article><article><span>Net profit / loss</span><strong className={summary.profit_loss >= 0 ? 'income' : 'loss'}>{money(summary.profit_loss, summary.currency)}</strong><small>Income minus expenses</small></article></div><div className="stats finance-stats"><article><span>HST paid on expenses</span><strong>{money(summary.hst_paid || 0, 'CAD')}</strong><small>Recorded CAD HST for tax credit review</small></article><article><span>HST collected on income</span><strong>{money(summary.hst_collected || 0, 'CAD')}</strong><small>Tracked separately from expense HST</small></article><article><span>Expense receipts missing HST</span><strong>{summary.hst_missing_receipts || 0}</strong><small>Full amount counted until HST is entered</small></article></div><p className="tax-review-note">These are recorded amounts, not confirmed input tax credits. Retain the original receipts and review eligibility before claiming.{summary.hst_non_cad_receipts > 0 && ` ${summary.hst_non_cad_receipts} non-CAD receipts are excluded from HST totals.`}</p><div className="report-grid"><article className="panel"><h3>{year === 'all' ? 'Yearly overview' : 'Monthly overview'}</h3><p>Income and expenses by {year === 'all' ? 'year' : 'month'}</p><div className="bars">{periods.length ? periods.map(m => <div className="bar-row" key={year === 'all' ? m.year : m.month}><span>{year === 'all' ? m.year : new Intl.DateTimeFormat(undefined,{month:'short'}).format(new Date(2024,m.month-1))}</span><div><i className="expense-bar" style={{width:`${m.expenses/max*100}%`}}/><i className="income-bar" style={{width:`${m.income/max*100}%`}}/></div><strong>{money(m.income-m.expenses, summary.currency)}</strong></div>) : <Empty text="No transactions in this selection."/>}</div></article><article className="panel"><h3>Expense categories before HST</h3><p>{year === 'all' ? 'Spending across all years' : 'Year-to-date spending'}</p><div className="category-totals">{Object.entries(summary.categories || {}).map(([name,value]) => <div key={name}><span>{categoryLabel(name)}</span><strong>{money(value, summary.currency)}</strong></div>)}</div><h3 className="weekly-title">{year === 'all' ? 'Yearly totals' : 'Weekly totals'}</h3><div className="weekly-list">{(year === 'all' ? summary.years : summary.weeks)?.slice(-6).reverse().map(w => <div key={year === 'all' ? w.year : w.week}><span>{year === 'all' ? w.year : `Week ${w.week}`}</span><strong>{money(w.income-w.expenses, summary.currency)}</strong></div>)}{!(year === 'all' ? summary.years : summary.weeks)?.length && <span className="dim">No activity</span>}</div></article></div></section>
+  return <section><div className="section-head"><div><h2>Profit & loss</h2><p>Income and expenses exclude recorded HST. HST paid and collected are shown separately.</p></div><div className="report-filters"><label>Business / industry type<select name="report_business_activity" value={activity} onChange={e => setActivity(e.target.value)}><option value="">All business types</option>{BUSINESS_ACTIVITIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label><label>Year<select name="report_year" value={year} onChange={e => setYear(e.target.value === 'all' ? 'all' : Number(e.target.value))}><option value="all">All years</option>{reportYears.map(value => <option key={value} value={value}>{value}</option>)}</select></label></div></div><div className="stats finance-stats"><article><span>Total income</span><strong className="income">{money(summary.income, summary.currency)}</strong><small>{year === 'all' ? 'All years' : year} income before HST</small></article><article><span>Business expenses</span><strong>{money(summary.expenses, summary.currency)}</strong><small>{year === 'all' ? 'All years' : year} business subtotal before HST</small></article><article><span>Net profit / loss</span><strong className={summary.profit_loss >= 0 ? 'income' : 'loss'}>{money(summary.profit_loss, summary.currency)}</strong><small>Income minus expenses</small></article></div><div className="stats finance-stats"><article><span>HST paid on expenses</span><strong>{money(summary.hst_paid || 0, 'CAD')}</strong><small>Recorded CAD HST for tax credit review</small></article><article><span>HST collected on income</span><strong>{money(summary.hst_collected || 0, 'CAD')}</strong><small>Tracked separately from expense HST</small></article><article><span>Expense receipts missing HST</span><strong>{summary.hst_missing_receipts || 0}</strong><small>Full amount counted until HST is entered</small></article></div><p className="tax-review-note">These are recorded amounts, not confirmed input tax credits. Retain the original receipts and review eligibility before claiming.{summary.hst_non_cad_receipts > 0 && ` ${summary.hst_non_cad_receipts} non-CAD receipts are excluded from HST totals.`}</p><div className="report-grid"><article className="panel"><h3>{year === 'all' ? 'Yearly overview' : 'Monthly overview'}</h3><p>Income and expenses by {year === 'all' ? 'year' : 'month'}</p><div className="bars">{periods.length ? periods.map(m => <div className="bar-row" key={year === 'all' ? m.year : m.month}><span>{year === 'all' ? m.year : new Intl.DateTimeFormat(undefined,{month:'short'}).format(new Date(2024,m.month-1))}</span><div><i className="expense-bar" style={{width:`${m.expenses/max*100}%`}}/><i className="income-bar" style={{width:`${m.income/max*100}%`}}/></div><strong>{money(m.income-m.expenses, summary.currency)}</strong></div>) : <Empty text="No transactions in this selection."/>}</div></article><article className="panel"><h3>Expense categories before HST</h3><p>{year === 'all' ? 'Spending across all years' : 'Year-to-date spending'}</p><div className="category-totals">{Object.entries(summary.categories || {}).map(([name,value]) => <div key={name}><span>{summary.category_labels?.[name] || categoryLabel(name)}</span><strong>{money(value, summary.currency)}</strong></div>)}</div><h3 className="weekly-title">{year === 'all' ? 'Yearly totals' : 'Weekly totals'}</h3><div className="weekly-list">{(year === 'all' ? summary.years : summary.weeks)?.slice(-6).reverse().map(w => <div key={year === 'all' ? w.year : w.week}><span>{year === 'all' ? w.year : `Week ${w.week}`}</span><strong>{money(w.income-w.expenses, summary.currency)}</strong></div>)}{!(year === 'all' ? summary.years : summary.weeks)?.length && <span className="dim">No activity</span>}</div></article></div></section>
 }
 
 function categoryLabel(value) { return CATEGORIES.find(([id]) => id === value)?.[1] || value?.replaceAll('_',' ') || 'Other' }
