@@ -4,6 +4,7 @@ import { validateSession } from './session.js'
 import { useCallback, useId, useEffect, useMemo, useRef, useState } from 'react'
 import { API_URL, api } from './api.js'
 import GasVehicles from './GasVehicles.jsx'
+import { ReceiptViewer } from './ReceiptImage.jsx'
 import companyLogo from './assets/quintyne-realty-logo.svg'
 
 const NAV = [
@@ -314,7 +315,9 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
 
   useEffect(() => () => { previewRequest.current += 1 }, [])
   useEffect(() => {
-    if (!file || !String(file.type || '').startsWith('image/')) return undefined
+    if (!file) return undefined
+    const mime = String(file.type || '')
+    if (!mime.startsWith('image/') && mime !== 'application/pdf') return undefined
     const objectUrl = URL.createObjectURL(file)
     setPreviewImageFailed(false)
     setPreviewUrl(objectUrl)
@@ -322,14 +325,15 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
   }, [file])
 
   useEffect(() => {
-    if (file || !backgroundJob || !String(backgroundJob.mime_type || '').startsWith('image/')) return undefined
+    const mimeType = String(backgroundJob?.mime_type || '')
+    if (file || !backgroundJob || (!mimeType.startsWith('image/') && mimeType !== 'application/pdf')) return undefined
     const controller = new AbortController()
     let objectUrl = ''
     fetch(`${API_URL}/receipts/preview/${backgroundJob.job_id}/file`, { credentials: 'include', signal: controller.signal })
       .then(response => {
         const mime = response.headers.get('content-type') || ''
         if (!response.ok) throw new Error(`Preview request failed (${response.status})`)
-        if (!mime.startsWith('image/')) throw new Error(`Preview returned ${mime || 'an unknown file type'}`)
+        if (!mime.startsWith('image/') && mime !== 'application/pdf') throw new Error(`Preview returned ${mime || 'an unknown file type'}`)
         return response.blob()
       })
       .then(blob => {
@@ -466,6 +470,10 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
               previewImageFailed ? <div><span>!</span><strong>Image preview unavailable</strong></div> :
               previewUrl ? <img src={previewUrl} alt={'Receipt preview'} onError={() => setPreviewImageFailed(true)}/> :
               <div><div className="spinner small"/><strong>Loading preview…</strong></div>
+            ) : uploadMime === 'application/pdf' ? (
+              previewImageFailed ? <div><span>!</span><strong>PDF preview unavailable</strong></div> :
+              previewUrl ? <ReceiptViewer key={previewUrl} url={previewUrl} pdf/> :
+              <div><div className="spinner small"/><strong>Loading PDF…</strong></div>
             ) : <div><span>PDF</span><strong>{uploadName}</strong></div>}
           </div>
           <div className="ocr-fields">
@@ -677,7 +685,7 @@ export default function App() {
       {view === 'overview' && <Overview users={users} roles={roles} logs={logs} user={session.user} setView={setView} />}
       {view === 'users' && <section><div className="section-head"><div><h2>People with access</h2><p>Manage accounts, roles, and activation status.</p></div>{can('CONFIG_USERS_CREATE') && <button className="button" onClick={() => setModal({ type: 'user' })}>+ Add user</button>}</div><div className="toolbar"><input name="user_search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search users…"/><span>{filteredUsers.length} users</span></div><div className="table-wrap"><table><thead><tr><th>User</th><th>Roles</th><th>Status</th><th>Last activity</th><th/></tr></thead><tbody>{filteredUsers.map(u => <tr key={u.id}><td><div className="person"><div className="avatar soft">{initials(u.full_name)}</div><div><strong>{u.full_name}</strong><span>{u.email}</span></div></div></td><td>{u.is_super_admin ? <span className="tag purple">Super admin</span> : u.role_ids?.length ? <span className="tag">{u.role_ids.length} role{u.role_ids.length > 1 ? 's' : ''}</span> : <span className="dim">No role</span>}</td><td><span className={`status ${u.is_active ? 'on' : 'off'}`}>{u.is_active ? 'Active' : 'Inactive'}</span></td><td>{fmtDate(u.last_activity_at)}</td><td className="actions">{can('CONFIG_USERS_UPDATE') && <button onClick={() => setModal({ type: 'user', user: u })}>Edit</button>}{can('CONFIG_USERS_DELETE') && u.id !== session.user.id && <button className="danger-link" onClick={() => removeUser(u)}>Delete</button>}</td></tr>)}</tbody></table>{!filteredUsers.length && <Empty text="No users match your search."/>}</div></section>}
       {view === 'roles' && <section><div className="section-head"><div><h2>Roles & permissions</h2><p>Group permissions into reusable access profiles.</p></div>{can('CONFIG_ROLES_CREATE') && <button className="button" onClick={() => setModal({ type: 'role' })}>+ New role</button>}</div><div className="card-grid">{roles.map(r => <article className="role-card" key={r.id}><div className="role-icon">◇</div><div className="role-title"><h3>{r.name}</h3><span className={`status ${r.is_active ? 'on' : 'off'}`}>{r.is_active ? 'Active' : 'Inactive'}</span></div><code>{r.code}</code><p>{r.permissions?.length || 0} permissions assigned</p><div className="chips">{r.permissions?.slice(0, 3).map(p => <span key={p}>{p.replaceAll('_', ' ').toLowerCase()}</span>)}{r.permissions?.length > 3 && <span>+{r.permissions.length - 3} more</span>}</div>{can('CONFIG_ROLES_UPDATE') && <button className="text-button" onClick={() => setModal({ type: 'role', role: r })}>Edit role →</button>}</article>)}{!roles.length && <Empty text="No roles have been created."/>}</div></section>}
-      {view === 'receipts' && (can('RECEIPTS_READ') ? <ReceiptsView items={receipts} previews={receiptJobs} can={can} isAdmin={session.user.is_super_admin} DropZone={DropZone} Modal={Modal} onUpload={() => setModal({type:'upload', documentType:'receipt'})} onFiles={startBackgroundReceipts} onReview={backgroundJob => setModal({type:'upload', documentType:'receipt', backgroundJob})} onDelete={removeReceipt} onRefresh={() => load(true)}/> : <Empty text="You do not have permission to view receipts."/>)}
+      {view === 'receipts' && (can('RECEIPTS_READ') ? <ReceiptsView items={receipts} previews={receiptJobs} can={can} isAdmin={session.user.is_super_admin} DropZone={DropZone} Modal={Modal} onUpload={() => setModal({type:'upload', documentType:'receipt'})} onFiles={startBackgroundReceipts} onReview={backgroundJob => setModal({type:'upload', documentType:'receipt', backgroundJob})} onDismiss={(id, message) => { setReceiptJobs(current => current.filter(job => job.job_id !== id)); if (message) flash(message) }} onDeleteStarted={id => setReceiptJobs(current => current.map(job => job.job_id === id ? { ...job, previous_status: job.status, status: 'deleting' } : job))} onDeleteFailed={id => setReceiptJobs(current => current.map(job => job.job_id === id ? { ...job, status: job.previous_status || 'completed', previous_status: undefined } : job))} onDelete={removeReceipt} onRefresh={() => load(true)}/> : <Empty text="You do not have permission to view receipts."/>)}
       {view === 'gas' && can('RECEIPTS_READ') && <GasVehicles vehicles={vehicles} receipts={receipts.filter(item => item.category === 'gas' && item.vehicle_id)} canCreate={can('RECEIPTS_CREATE')} canDelete={can('RECEIPTS_DELETE')} onRefresh={async () => setVehicles(await api('/vehicles'))} onAddReceipt={() => setModal({type:'upload', documentType:'gas-receipt'})}/>}
       {view === 'reports' && can('RECEIPTS_READ') && <Reports summary={summary} year={reportYear} setYear={setReportYear} receipts={receipts} activity={reportActivity} setActivity={setReportActivity}/>}
       {view === 'audit' && <section><div className="section-head"><div><h2>Audit log</h2><p>A chronological record of administrative activity.</p></div><button className="button secondary" onClick={() => api('/audit-logs?limit=100').then(setLogs)}>Refresh</button></div><div className="table-wrap"><table><thead><tr><th>Event</th><th>Resource</th><th>Actor</th><th>Date & time</th></tr></thead><tbody>{logs.map(log => <tr key={log.id}><td><strong>{log.action?.replaceAll('_', ' ') || 'EVENT'}</strong></td><td>{log.resource_type || '—'} <span className="dim">{log.resource_id?.slice?.(0, 8)}</span></td><td className="mono">{log.actor_id?.slice?.(0, 8) || 'System'}</td><td>{fmtDate(log.created_at)}</td></tr>)}</tbody></table>{!logs.length && <Empty text="No audit activity to show."/>}</div></section>}

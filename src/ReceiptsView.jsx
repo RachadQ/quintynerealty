@@ -11,13 +11,16 @@ const money = item => new Intl.NumberFormat(undefined, { style: 'currency', curr
 const date = value => value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value)) : 'Not recorded'
 const category = value => value === 'job_expense' ? 'Business expenses' : value?.replaceAll('_', ' ')
 
-export function usePreviewDeletion(onDismiss) {
+export function usePreviewDeletion(onDismiss, onDeleteStarted, onDeleteFailed) {
   const [discarding, setDiscarding] = useState(null)
   const [discardMessage, setDiscardMessage] = useState('')
+  const [selectedPreviews, setSelectedPreviews] = useState([])
+  const [batchDeleting, setBatchDeleting] = useState(false)
   const discard = async preview => {
     if (!window.confirm(`Delete the preview for "${preview.filename}" and its temporary file? This cannot be undone.`)) return
     setDiscarding(preview.job_id)
     setDiscardMessage('')
+    onDeleteStarted?.(preview.job_id)
     try {
       const id = preview.job_id
       let result
@@ -35,16 +38,51 @@ export function usePreviewDeletion(onDismiss) {
       onDismiss(id, message)
       setDiscardMessage(message)
     } catch (error) {
+      onDeleteFailed?.(preview.job_id)
       setDiscardMessage(error.message)
     } finally {
       setDiscarding(null)
     }
   }
-  return { discard, discarding, discardMessage }
+  const toggleSelected = preview => setSelectedPreviews(current => current.includes(preview.job_id)
+    ? current.filter(id => id !== preview.job_id)
+    : [...current, preview.job_id])
+  const discardSelected = async previews => {
+    const removable = previews.filter(preview => selectedPreviews.includes(preview.job_id) && ['completed', 'failed', 'queued'].includes(preview.status))
+    if (!removable.length || !window.confirm(`Delete ${removable.length} selected preview${removable.length === 1 ? '' : 's'} and their temporary files? This cannot be undone.`)) return
+    setBatchDeleting(true)
+    setDiscardMessage('')
+    let deleted = 0
+    let failed = 0
+    await Promise.all(removable.map(async preview => {
+      onDeleteStarted?.(preview.job_id)
+      try {
+        let result
+        try {
+          result = await api(`/receipts/preview/${preview.job_id}`, { method: 'DELETE' })
+        } catch (error) {
+          if (![404, 409].includes(error.status)) throw error
+          const jobs = await api(`/receipts/preview-jobs?ids=${encodeURIComponent(preview.job_id)}`, { cache: 'no-store' })
+          if (!Array.isArray(jobs) || jobs.length) throw error
+          result = { already_absent: true }
+        }
+        deleted += 1
+        onDismiss(preview.job_id, result.already_absent ? 'Preview was already gone and removed from Pending review.' : 'Preview deleted.')
+      } catch (error) {
+        onDeleteFailed?.(preview.job_id)
+        failed += 1
+        setDiscardMessage(current => current ? `${current} ${error.message}` : error.message)
+      }
+    }))
+    setSelectedPreviews([])
+    setBatchDeleting(false)
+    if (deleted) setDiscardMessage(`${deleted} preview${deleted === 1 ? '' : 's'} deleted.${failed ? ` ${failed} could not be deleted.` : ''}`)
+  }
+  return { discard, discarding, discardMessage, selectedPreviews, toggleSelected, discardSelected, batchDeleting }
 }
 
-export default function ReceiptsView({ items, onReceipts, previews, onDismiss, can, isAdmin, DropZone, Modal, onUpload, onFiles, onReview, onDelete, onRefresh }) {
-  const { discard, discarding, discardMessage } = usePreviewDeletion(onDismiss)
+export default function ReceiptsView({ items, onReceipts, previews, onDismiss, onDeleteStarted, onDeleteFailed, can, isAdmin, DropZone, Modal, onUpload, onFiles, onReview, onDelete, onRefresh }) {
+  const { discard, discarding, discardMessage, selectedPreviews, toggleSelected, discardSelected, batchDeleting } = usePreviewDeletion(onDismiss, onDeleteStarted, onDeleteFailed)
   const [cloud, setCloud] = useState(null)
   const [cloudError, setCloudError] = useState('')
   useEffect(() => {
@@ -127,7 +165,7 @@ export default function ReceiptsView({ items, onReceipts, previews, onDismiss, c
     <div className="receipt-filters form-row"><label>Business / industry type<select value={activity} onChange={e => setActivity(e.target.value)}><option value="">All business types</option>{BUSINESS_ACTIVITIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label><label>Search receipts<input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Vendor or filename"/></label></div>
     {can('RECEIPTS_CREATE') && <DropZone multiple icon="🧾" title="Scan or drop receipts here" subtitle="Upload up to 20 receipts, review OCR, then confirm" onFilesSelected={onFiles}/>}
     {discardMessage && <p role="status">{discardMessage}</p>}
-    {can('RECEIPTS_CREATE') && previews.length > 0 && <section className="receipt-previews panel"><h3>Pending review ({previews.length})</h3><p>Receipts stay here until you confirm or delete them. Select Review, then Confirm &amp; upload to include a receipt in financial reports.</p>{previews.map(preview => <div className={`background-job ${preview.status}`} key={preview.job_id}><div><strong>{preview.filename}</strong><ReceiptProgress job={preview}/>
+    {can('RECEIPTS_CREATE') && previews.length > 0 && <section className="receipt-previews panel"><div className="receipt-previews-header"><h3>Pending review ({previews.length})</h3>{selectedPreviews.length > 0 && <button type="button" className="button danger-button" disabled={batchDeleting} onClick={() => discardSelected(previews)}>{batchDeleting ? 'Deleting...' : `Delete selected (${selectedPreviews.length})`}</button>}</div><p>Receipts stay here until you confirm or delete them. Select Review, then Confirm &amp; upload to include a receipt in financial reports.</p>{previews.map(preview => <div className={`background-job ${preview.status} ${preview.status === 'deleting' ? 'status-deleting' : ''}`} key={preview.job_id}>{['completed', 'failed', 'queued'].includes(preview.status) ? <label className="preview-select"><input type="checkbox" checked={selectedPreviews.includes(preview.job_id)} disabled={batchDeleting} onChange={() => toggleSelected(preview)} aria-label={`Select ${preview.filename}`}/></label> : null}<div><strong>{preview.filename}</strong><ReceiptProgress job={preview}/>
         {preview.staged && <small>Temporary OneDrive copy</small>}</div> {preview.status === 'upload_failed' ? <div className="upload-retry">
         <button className="button secondary" onClick={() => onFiles([preview.file])}>Retry</button>
         <button className="button secondary" onClick={() => onDismiss(preview.job_id)}>Dismiss</button>

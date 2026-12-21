@@ -12,6 +12,7 @@ const labels = {
   ocr: 'Reading text from the image',
   items: 'Extracting items and checking totals',
   confirming: 'Saving the reviewed receipt',
+  deleting: 'Deleting preview and temporary file',
 }
 
 export function LoadingIndicator() {
@@ -92,7 +93,7 @@ export function useReceiptProgress(jobs, setJobs) {
 }
 
 
-const localUpload = row => ['waiting', 'uploading', 'storing', 'upload_failed'].includes(row.status)
+const localUpload = row => ['waiting', 'uploading', 'storing', 'upload_failed', 'deleting'].includes(row.status)
 
 export function mergePreviews(current, saved, preserveActive = false) {
   const existing = new Map(current.map(row => [row.job_id, row]))
