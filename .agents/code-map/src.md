@@ -85,9 +85,11 @@ Shows how receipt codes, prices or AI identified exempt lines, editable business
 
 - L6 `pending`
 - L8 `waitForReview`
-- L12 `ReceiptItems`
+- `receiptCurrencies`, `TotalEditor` and `ReceiptItems` handle itemized price, currency and tax corrections.
 
 ## `src/receiptMath.js`
+
+- `correctBusinessTotal` allocates an edited gross amount to selected lines and HST.
 
 Verified receipt HST applies only to the unchanged full selection. Manual HST takes priority.
 

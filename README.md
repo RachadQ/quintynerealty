@@ -31,14 +31,13 @@ Set these values in `front/.env` before starting Vite.
 
 ```dotenv
 VITE_API_URL=http://127.0.0.1:8002
-VITE_AUTH_MODE=bypass
 ```
 
 ```powershell
 npm.cmd run dev
 ```
 
-Open [Quintyne Realty](http://127.0.0.1:5174) and select **Sign in as Local Developer**. For Google sign-in, configure the backend Google OAuth client and an active user instead.
+Open [Quintyne Realty](http://127.0.0.1:5174) and sign in with an administrator-enabled Google account.
 
 ### Start again
 

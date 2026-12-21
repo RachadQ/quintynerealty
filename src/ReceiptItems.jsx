@@ -1,6 +1,58 @@
-import { useState } from 'react'
+import { useState, useRef, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { api } from './api'
-import { totals } from './receiptMath'
+import { totals, correctBusinessTotal } from './receiptMath'
+
+export const receiptCurrencies = ['CAD', 'USD', 'EUR', 'GBP', 'AUD', 'NZD', 'MXN', 'JPY', 'INR', 'CNY', 'CHF', 'Other']
+
+function TotalEditor({ review, currency, onCurrencyChange, onApply, onClose }) {
+  const dialog = useRef(null)
+  const business = totals(review)
+  const [price, setPrice] = useState(business.total)
+  const [code, setCode] = useState(currency)
+  const [tax, setTax] = useState(business.manual ? business.tax : '')
+  const [editingTax, setEditingTax] = useState(false)
+  const result = correctBusinessTotal(review, price, tax)
+  useEffect(() => {
+    const element = dialog.current
+    element.showModal()
+    return () => element.close()
+  }, [])
+  return createPortal(<dialog className="total-editor" ref={dialog} aria-label="Edit business total" onCancel={onClose}>
+    <form className="form" onSubmit={event => {
+      event.preventDefault()
+      event.stopPropagation()
+      if (result.error) return
+      if (code !== currency) onCurrencyChange(code)
+      onApply(result.next)
+    }}>
+      <h3>Edit business total</h3>
+      <label>Business total including HST
+        <input required type="number" min="0" step="0.01" inputMode="decimal" value={price}
+          onFocus={e => e.target.select()} onChange={e => setPrice(e.target.value)}/>
+      </label>
+      {onCurrencyChange && <label>Currency
+        <select value={code} onChange={e => setCode(e.target.value)}>
+          {receiptCurrencies.map(value => <option key={value}>{value}</option>)}
+        </select>
+        <small>Changes the currency for the whole receipt. No exchange rate is applied.</small>
+      </label>}
+      <label>Business HST ({code})
+        <input type="number" inputMode="decimal" min="0" step="0.01"
+          value={tax || (editingTax ? '' : result.tax ?? '')}
+          onFocus={e => e.target.select()} onBlur={() => setEditingTax(false)}
+          onChange={e => { setEditingTax(true); setTax(e.target.value) }}/>
+        <small>{tax === '' ? 'Calculated from the total. Enter an exact tax amount to override.' : 'Manual HST stays fixed. Clear to recalculate.'}</small>
+      </label>
+      {result.error ? <p role="alert">{result.error}</p> : <p role="status">Before HST: {result.subtotal} {code}. Selected item prices will adjust proportionally.</p>}
+      {code !== 'CAD' && <small>The actual CAD charge and Canadian HST are entered separately below the item review.</small>}
+      <footer>
+        <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
+        <button className="button" disabled={!!result.error}>Apply changes</button>
+      </footer>
+    </form>
+  </dialog>, document.body)
+}
 
 // Serialize rapid Remove/Add back clicks, including across modal remounts.
 const pending = new Map()
@@ -9,7 +61,8 @@ export function waitForReview(path) {
   return pending.get(path)
 }
 
-export default function ReceiptItems({ draftPath, onDraft, review, onChange, currency, original }) {
+export default function ReceiptItems({ draftPath, onDraft, review, onChange, currency, original, onCurrencyChange }) {
+  const [editingTotal, setEditingTotal] = useState(false)
   const { items, rate } = review
   const [status, setStatus] = useState('')
   const saveSelection = items => {
@@ -105,8 +158,18 @@ export default function ReceiptItems({ draftPath, onDraft, review, onChange, cur
           <div><dt>Taxable items</dt><dd>{business.taxable} {currency}</dd></div>
           <div><dt>Non-taxable items</dt><dd>{business.exempt} {currency}</dd></div>
           <div><dt>Business HST ({business.manual ? 'manual' : business.usePrinted ? 'receipt' : `${business.bps / 100}%`})</dt><dd>{business.tax} {currency}</dd></div>
-          <div className="receipt-grand-total"><dt>Business total</dt><dd>{business.total} {currency}</dd></div>
+          <div className="receipt-grand-total"><dt>Business total</dt><dd>
+            <button type="button" className="edit-business-total" onClick={() => setEditingTotal(true)}>
+              {business.total} {currency} · Edit
+            </button>
+          </dd></div>
         </dl>
+        {editingTotal && <TotalEditor review={review} currency={currency} onCurrencyChange={onCurrencyChange}
+          onClose={() => setEditingTotal(false)} onApply={next => {
+            onChange(next)
+            setEditingTotal(false)
+            setStatus(`Updated from ${business.total} ${currency} (HST ${business.tax} ${currency}). Save or confirm to record changes.`)
+          }}/>}
         {original != null && original !== '' && Number(business.total) !== Number(original) &&
           <p role="status">Business total is {Math.abs(Number(business.total) - Number(original)).toFixed(2)} {currency} {Number(business.total) < Number(original) ? "below" : "above"} the original receipt total of {Number(original).toFixed(2)} {currency}.</p>}
         {Number(business.subtotal) < 0 && <p role="alert">Discounts exceed the selected purchases.</p>}

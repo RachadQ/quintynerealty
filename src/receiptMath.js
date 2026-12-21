@@ -32,6 +32,40 @@ export function totals({ items, rate, hst_override, use_rate, hstCheck, receiptT
     total: ((subtotal + tax) / 100).toFixed(2), bps }
 }
 
+// Split a corrected tax-inclusive price across selected lines using cumulative
+// rounding so cents add up exactly. Leave excluded and removed lines alone.
+export function correctBusinessTotal(review, price, manualTax) {
+  const current = totals(review)
+  const cents = value => Math.round(Number(value) * 100)
+  const gross = cents(price)
+  const base = cents(current.subtotal)
+  const selected = row => row.included && !row.removed
+  const rows = review.items.filter(selected)
+  if (!rows.length || rows.some(row => row.amount === '') || base < 0 || (!base && rows.length > 1))
+    return { error: 'Check the selected item prices before changing the total.' }
+  if (price === '' || !Number.isSafeInteger(gross) || gross < 0)
+    return { error: 'Enter a business total of zero or more.' }
+  const taxable = base ? Math.max(0, cents(current.taxable)) / base : Number(rows[0].taxable)
+  const factor = taxable * current.bps
+  const tax = manualTax !== '' ? cents(manualTax) : gross === cents(current.total) && !current.manual
+    ? cents(current.tax) : Math.round(gross * factor / (10000 + factor))
+  if (!(tax >= 0 && tax <= gross)) return { error: 'HST must be between zero and the business total.' }
+  let running = 0, allocated = 0
+  const items = review.items.map(row => {
+    if (!selected(row)) return row
+    running += cents(row.amount)
+    const next = base ? Math.round(running / base * (gross - tax)) : gross - tax
+    const amount = (next - allocated) / 100
+    allocated = next
+    return { ...row, amount }
+  })
+  if (items.some(row => selected(row) && Math.abs(row.amount) > 1000000))
+    return { error: 'An adjusted price exceeds the item limit.' }
+  const next = { ...review, items, hst_override: '' }
+  if (manualTax !== '' || cents(totals(next).tax) !== tax) next.hst_override = (tax / 100).toFixed(2)
+  return { next, tax: (tax / 100).toFixed(2), subtotal: ((gross - tax) / 100).toFixed(2) }
+}
+
 export function itemPayload(review) {
   const business = totals(review)
   return {

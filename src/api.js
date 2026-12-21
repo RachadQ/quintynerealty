@@ -13,13 +13,10 @@ export const API_URL = apiOrigin()
 
 let csrfToken = ''
 let csrfRequest = null
-let localAuthBypass = false
 async function getCsrfToken() {
-  if (localAuthBypass && import.meta.env.DEV) return ''
   if (csrfToken) return csrfToken
   if (!csrfRequest) {
     csrfRequest = api('/auth/csrf').then(data => {
-      if (import.meta.env.DEV && data.dev_auth_bypass === true) { localAuthBypass = true; return '' }
       if (!data.csrf_token) throw new Error('Could not initialize session security. Please sign in again.')
       csrfToken = data.csrf_token
       return csrfToken
@@ -85,7 +82,6 @@ export async function api(path, options = {}) {
   try { data = await response.json() }
   catch { throw new Error('The backend returned invalid JSON. Check the backend deployment.') }
   if (response.ok && data?.csrf_token) csrfToken = data.csrf_token
-  if (import.meta.env.DEV && response.ok && data?.dev_auth_bypass === true) localAuthBypass = true
   if (response.status === 401 || (response.ok && path === '/auth/logout')) csrfToken = ''
   if (!response.ok) {
     const error = new Error(data?.detail || `Request failed (${response.status})`)
