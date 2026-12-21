@@ -81,7 +81,7 @@ export function usePreviewDeletion(onDismiss, onDeleteStarted, onDeleteFailed) {
   return { discard, discarding, discardMessage, selectedPreviews, toggleSelected, discardSelected, batchDeleting }
 }
 
-export default function ReceiptsView({ items, onReceipts, previews, onDismiss, onDeleteStarted, onDeleteFailed, can, isAdmin, DropZone, Modal, onUpload, onFiles, onReview, onDelete, onRefresh }) {
+export default function ReceiptsView({ items, onReceipts, previews, onDismiss, onDeleteStarted, onDeleteFailed, onReextractAll, can, isAdmin, DropZone, Modal, onUpload, onFiles, onReview, onDelete, onRefresh }) {
   const { discard, discarding, discardMessage, selectedPreviews, toggleSelected, discardSelected, batchDeleting } = usePreviewDeletion(onDismiss, onDeleteStarted, onDeleteFailed)
   const [cloud, setCloud] = useState(null)
   const [cloudError, setCloudError] = useState('')
@@ -144,6 +144,7 @@ export default function ReceiptsView({ items, onReceipts, previews, onDismiss, o
   }, [pending.length, isAdmin, onReceipts])
   const [activity, setActivity] = useState('')
   const [query, setQuery] = useState('')
+  const [reextracting, setReextracting] = useState(false)
   const [selected, setSelected] = useState(null)
   const currentReceipt = items.find(row => row.id === selected?.id)
   const shown = (onlyPending ? pending : items).filter(item => (!activity || normalizeBusinessActivity(item.business_activity) === activity) && `${item.vendor || ''} ${item.filename || ''}`.toLowerCase().includes(query.toLowerCase()))
@@ -165,7 +166,7 @@ export default function ReceiptsView({ items, onReceipts, previews, onDismiss, o
     <div className="receipt-filters form-row"><label>Business / industry type<select value={activity} onChange={e => setActivity(e.target.value)}><option value="">All business types</option>{BUSINESS_ACTIVITIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label><label>Search receipts<input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Vendor or filename"/></label></div>
     {can('RECEIPTS_CREATE') && <DropZone multiple icon="🧾" title="Scan or drop receipts here" subtitle="Upload up to 20 receipts, review OCR, then confirm" onFilesSelected={onFiles}/>}
     {discardMessage && <p role="status">{discardMessage}</p>}
-    {can('RECEIPTS_CREATE') && previews.length > 0 && <section className="receipt-previews panel"><div className="receipt-previews-header"><h3>Pending review ({previews.length})</h3>{selectedPreviews.length > 0 && <button type="button" className="button danger-button" disabled={batchDeleting} onClick={(event) => { event.stopPropagation(); discardSelected(previews) }}>{batchDeleting ? 'Deleting...' : `Delete selected (${selectedPreviews.length})`}</button>}</div><p>Receipts stay here until you confirm or delete them. Select Review, then Confirm &amp; upload to include a receipt in financial reports.</p>{previews.map(preview => <div className={`background-job ${preview.status} ${preview.status === 'deleting' ? 'status-deleting' : ''}`} key={preview.job_id}>{['completed', 'failed', 'queued'].includes(preview.status) ? <label className="preview-select" onClick={event => event.stopPropagation()}><input type="checkbox" checked={selectedPreviews.includes(preview.job_id)} disabled={batchDeleting} onClick={event => event.stopPropagation()} onChange={() => toggleSelected(preview)} aria-label={`Select ${preview.filename}`}/></label> : null}<div><strong>{preview.filename}</strong><ReceiptProgress job={preview}/>
+    {can('RECEIPTS_CREATE') && previews.length > 0 && <section className="receipt-previews panel"><div className="receipt-previews-header"><h3>Pending review ({previews.length})</h3><div className="receipt-preview-actions">{previews.some(preview => ['completed', 'failed'].includes(preview.status)) && <button type="button" className="button secondary" disabled={reextracting || batchDeleting} onClick={async event => { event.stopPropagation(); setReextracting(true); await onReextractAll?.(previews.filter(preview => ['completed', 'failed'].includes(preview.status))); setReextracting(false) }}>{reextracting ? 'Re-extracting...' : 'Re-extract all ready'}</button>}{selectedPreviews.length > 0 && <button type="button" className="button danger-button" disabled={batchDeleting || reextracting} onClick={(event) => { event.stopPropagation(); discardSelected(previews) }}>{batchDeleting ? 'Deleting...' : `Delete selected (${selectedPreviews.length})`}</button>}</div></div><p>Receipts stay here until you confirm or delete them. Select Review, then Confirm &amp; upload to include a receipt in financial reports.</p>{previews.map(preview => <div className={`background-job ${preview.status} ${preview.status === 'deleting' ? 'status-deleting' : ''}`} key={preview.job_id}>{['completed', 'failed', 'queued'].includes(preview.status) ? <label className="preview-select" onClick={event => event.stopPropagation()}><input type="checkbox" checked={selectedPreviews.includes(preview.job_id)} disabled={batchDeleting} onClick={event => event.stopPropagation()} onChange={() => toggleSelected(preview)} aria-label={`Select ${preview.filename}`}/></label> : null}<div><strong>{preview.filename}</strong><ReceiptProgress job={preview}/>
         {preview.staged && <small>Temporary OneDrive copy</small>}</div> {preview.status === 'upload_failed' ? <div className="upload-retry">
         <button className="button secondary" onClick={() => onFiles([preview.file])}>Retry</button>
         <button className="button secondary" onClick={() => onDismiss(preview.job_id)}>Dismiss</button>
@@ -186,9 +187,9 @@ function ReceiptDetails({ onReceipts, item, canEdit, Modal, onClose, onRefresh }
   const [activity, setActivity] = useState(normalizeBusinessActivity(item.business_activity))
   const [memo, setMemo] = useState(item.memo || '')
   const [review, setReview] = useState(() => item.review_draft || reviewReceipt(item))
-  const [editing, setEditing] = useState(canEdit && !!item.review_draft)
-  const draftPath = `/receipts/${item.id}/review`
   const foreign = !!item.currency && item.currency !== 'CAD'
+  const [editing, setEditing] = useState(canEdit && (!!item.review_draft || foreign))
+  const draftPath = `/receipts/${item.id}/review`
   const [original, setOriginal] = useState(item.receipt_total ?? item.amount ?? '')
   const cad = useCadCharge(review, original, item.hst_amount)
   const [hst, setHst] = useState(item.hst_amount ?? '')
