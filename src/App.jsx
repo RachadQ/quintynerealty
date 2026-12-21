@@ -5,6 +5,7 @@ import { useCallback, useId, useEffect, useMemo, useRef, useState } from 'react'
 import { API_URL, api } from './api.js'
 import GasVehicles from './GasVehicles.jsx'
 import { ReceiptViewer } from './ReceiptImage.jsx'
+import { useReceiptActivity, useReceiptProgress } from './ReceiptProgress.jsx'
 import companyLogo from './assets/quintyne-realty-logo.svg'
 
 const NAV = [
@@ -560,6 +561,8 @@ export default function App() {
   const status = new URLSearchParams(location.search).get('status')
 
   const can = useCallback((permission) => session?.permissions?.includes('*') || session?.permissions?.includes(permission), [session])
+  useReceiptProgress(receiptJobs, setReceiptJobs)
+  useReceiptActivity(session, can('RECEIPTS_READ'), can('RECEIPTS_CREATE'), receiptJobs, setReceiptJobs, receipts, setReceipts)
   const load = useCallback(async (silent = false, afterGoogleLogin = false) => {
     if (silent !== true) { setLoading(true); setNotice(null) }
     try {
@@ -625,20 +628,6 @@ export default function App() {
 
   useEffect(() => { load() }, [load])
   useEffect(() => { if (!session) return; const timer = setInterval(() => api('/auth/heartbeat', { method: 'POST' }).catch(() => setSession(null)), 10 * 60 * 1000); return () => clearInterval(timer) }, [session])
-  useEffect(() => {
-    const active = receiptJobs.filter(job => ['queued', 'processing'].includes(job.status))
-    if (!active.length) return undefined
-    const timer = setTimeout(async () => {
-      const updates = await Promise.all(active.map(async job => {
-        try { return await api(`/receipts/preview/${job.job_id}`) } catch (error) { return error.status === 404 ? { job_id: job.job_id, status: 'failed', error: 'Preview expired. Open it to enter the details manually.' } : null }
-      }))
-      setReceiptJobs(current => current.map(job => {
-        const update = updates.find(item => item?.job_id === job.job_id)
-        return update ? { ...job, ...update, preview: update.preview || job.preview } : job
-      }))
-    }, 1000)
-    return () => clearTimeout(timer)
-  }, [receiptJobs])
   const filteredUsers = useMemo(() => users.filter(u => `${u.full_name} ${u.email}`.toLowerCase().includes(query.toLowerCase())), [users, query])
   const flash = (text, type = 'success') => { setNotice({ text, type }); setTimeout(() => setNotice(null), 3500) }
   const saveUser = async (form) => { try { if (modal.user) await api(`/configuration/users/${modal.user.id}`, { method: 'PATCH', body: JSON.stringify(form) }); else await api('/configuration/users', { method: 'POST', body: JSON.stringify(form) }); setModal(null); flash('User saved successfully.'); const u = await api('/configuration/users'); setUsers(u) } catch (e) { flash(e.message, 'error') } }
