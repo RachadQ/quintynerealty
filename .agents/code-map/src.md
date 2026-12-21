@@ -23,6 +23,7 @@
 - L152 `RoleForm`
 - L164 `CATEGORIES`
 - L169 `DropZone`
+- `startBackgroundReceipts` returns per-file errors for the upload dialog. `queueReceiptJob` updates Pending Reviews without replacing the active file.
 - `UploadForm` shares ReceiptItems and CadCharge for fresh and pending invoices and receipts. It shows the detected currency separately from corrections and submits reviewed items on confirmation.
 - L544 `App`
 - L710 `Reports`

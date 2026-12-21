@@ -5,9 +5,9 @@ import ReceiptsView from './ReceiptsView.jsx'
 import { BUSINESS_ACTIVITIES } from './businessActivities.js'
 import { validateSession } from './session.js'
 import { useCallback, useId, useEffect, useMemo, useRef, useState } from 'react'
-import { API_URL, api } from './api.js'
+import { api } from './api.js'
 import GasVehicles from './GasVehicles.jsx'
-import { ReceiptViewer } from './ReceiptImage.jsx'
+import ReceiptImage from './ReceiptImage.jsx'
 import { useReceiptActivity, useReceiptProgress } from './ReceiptProgress.jsx'
 import companyLogo from './assets/quintyne-realty-logo.svg'
 
@@ -290,7 +290,7 @@ export function DropZone({
   )
 }
 
-function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicles = [], forceGas = false }) {
+function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob, vehicles = [], forceGas = false }) {
   const restored = backgroundJob?.preview || {}
   const [form, setForm] = useState({
     document_type: type,
@@ -312,8 +312,7 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
   const [file, setFile] = useState(backgroundJob?.file || null)
   const [busy, setBusy] = useState(false)
   const [previewing, setPreviewing] = useState(['queued', 'processing'].includes(backgroundJob?.status))
-  const [previewUrl, setPreviewUrl] = useState('')
-  const [previewImageFailed, setPreviewImageFailed] = useState(false)
+  const [batchErrors, setBatchErrors] = useState([])
   const [ocrMessage, setOcrMessage] = useState(backgroundJob?.status === 'completed' ? 'OCR is ready. Review the fields before confirming.' : backgroundJob?.error || '')
   const [previewReady, setPreviewReady] = useState(['completed', 'failed'].includes(backgroundJob?.status))
   const [detectedFields, setDetectedFields] = useState({})
@@ -333,58 +332,19 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
   const previewRequest = useRef(0)
 
   useEffect(() => () => { previewRequest.current += 1 }, [])
-  useEffect(() => {
-    if (!file) return undefined
-    const mime = String(file.type || '')
-    if (!mime.startsWith('image/') && mime !== 'application/pdf') return undefined
-    const objectUrl = URL.createObjectURL(file)
-    setPreviewImageFailed(false)
-    setPreviewUrl(objectUrl)
-    return () => URL.revokeObjectURL(objectUrl)
-  }, [file])
-
-  useEffect(() => {
-    const mimeType = String(backgroundJob?.mime_type || '')
-    if (file || !backgroundJob || (!mimeType.startsWith('image/') && mimeType !== 'application/pdf')) return undefined
-    const controller = new AbortController()
-    let objectUrl = ''
-    fetch(`${API_URL}/receipts/preview/${backgroundJob.job_id}/file`, { credentials: 'include', signal: controller.signal })
-      .then(response => {
-        const mime = response.headers.get('content-type') || ''
-        if (!response.ok) throw new Error(`Preview request failed (${response.status})`)
-        if (!mime.startsWith('image/') && mime !== 'application/pdf') throw new Error(`Preview returned ${mime || 'an unknown file type'}`)
-        return response.blob()
-      })
-      .then(blob => {
-        if (controller.signal.aborted) return
-        objectUrl = URL.createObjectURL(blob)
-        setPreviewImageFailed(false)
-        setPreviewUrl(objectUrl)
-      })
-      .catch(error => { if (error.name !== 'AbortError') setPreviewImageFailed(true) })
-    return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl) }
-  }, [backgroundJob?.job_id, backgroundJob?.mime_type, file])
-
   const selectFiles = async (selectedList) => {
     if (!selectedList || selectedList.length === 0) return
     const filesArray = Array.from(selectedList)
     const primaryFile = filesArray[0]
     const remainingFiles = filesArray.slice(1)
 
-    // Queue any additional files in the background
-    for (const extraFile of remainingFiles) {
-      const extraData = new FormData()
-      extraData.append('file', extraFile)
-      extraData.append('document_type', type)
-      api('/receipts/preview', { method: 'POST', body: extraData })
-        .then(queued => {
-          if (onJobQueued) onJobQueued({ ...queued, documentType: type, file: extraFile, filename: extraFile.name })
-        })
-        .catch(() => {})
-    }
-
     const requestId = ++previewRequest.current
-    setPreviewImageFailed(false)
+    setBatchErrors([])
+    if (remainingFiles.length) {
+      onBatch(remainingFiles, 19).then(errors => {
+        if (requestId === previewRequest.current) setBatchErrors(errors)
+      })
+    }
     setPreviewId(undefined)
     setScan({})
     setSelection(reviewReceipt({}))
@@ -392,10 +352,10 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
     setForm(current => ({ ...current, amount: '', hst_amount: '', currency: 'CAD', purchase_kind: 'receipt',
       invoice_number: '', ocr_text_override: '', vendor: '' }))
     setFile(primaryFile)
-    setPreviewUrl('')
+    setDetectedFields({})
     setPreviewing(true)
     setPreviewReady(false)
-    setOcrMessage(filesArray.length > 1 ? `Queued ${filesArray.length} ${'receipts'}! Reading first…` : `Reading ${'receipt'} and extracting details…`)
+    setOcrMessage(remainingFiles.length ? 'Reading the first file. Check Pending Reviews for the others.' : 'Reading receipt and extracting details…')
 
     const data = new FormData()
     data.append('file', primaryFile)
@@ -403,19 +363,21 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
     try {
       const queued = await api('/receipts/preview', { method: 'POST', body: data })
       if (onJobQueued) onJobQueued({ ...queued, documentType: type, file: primaryFile, filename: primaryFile.name })
+      if (requestId !== previewRequest.current) return
       let job = queued
       let attempts = 0
       while (requestId === previewRequest.current && ['queued', 'processing'].includes(job.status) && attempts < 300) {
         attempts += 1
         setOcrMessage(job.status === 'processing' ? `Reading ${'receipt'} in the background…` : 'Processing OCR…')
         await new Promise(resolve => setTimeout(resolve, 800))
-        job = await api(`/receipts/preview/${queued.job_id}`)
+        if (requestId !== previewRequest.current) return
+        job = await api(`/receipts/preview/${queued.job_id}`, { cache: 'no-store' })
       }
       if (requestId !== previewRequest.current) return
       if (['queued', 'processing'].includes(job.status)) throw new Error('OCR preview timed out.')
+      setPreviewId(queued.job_id)
       if (job.status === 'failed') throw new Error(job.error || 'OCR preview failed')
       const result = job.preview || {}
-      setPreviewId(queued.job_id)
       setScan(result)
       setSelection(reviewReceipt(result))
       const extractedLitres = result.suggested_fuel_litres || result.suggested_litres || ''
@@ -498,6 +460,10 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
       onFilesSelected={selectFiles}
     />
 
+    {batchErrors.length > 0 && <div className="receipt-image-error" role="alert">
+      Could not queue these files. Select them again to retry.
+      <ul>{batchErrors.map((message, i) => <li key={i}>{message}</li>)}</ul>
+    </div>}
     {hasUpload && <div className={`ocr-state ${previewing ? 'working' : ''}`}><i/>{ocrMessage}</div>}
 
     {hasUpload && (
@@ -508,15 +474,7 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
         </summary>
         <section className="ocr-review">
           <div className="receipt-preview">
-            {uploadMime.startsWith('image/') ? (
-              previewImageFailed ? <div><span>!</span><strong>Image preview unavailable</strong></div> :
-              previewUrl ? <img src={previewUrl} alt={'Receipt preview'} onError={() => setPreviewImageFailed(true)}/> :
-              <div><div className="spinner small"/><strong>Loading preview…</strong></div>
-            ) : uploadMime === 'application/pdf' ? (
-              previewImageFailed ? <div><span>!</span><strong>PDF preview unavailable</strong></div> :
-              previewUrl ? <ReceiptViewer key={previewUrl} url={previewUrl} pdf/> :
-              <div><div className="spinner small"/><strong>Loading PDF…</strong></div>
-            ) : <div><span>PDF</span><strong>{uploadName}</strong></div>}
+            <ReceiptImage file={file} jobId={previewId} pdf={uploadMime === 'application/pdf' || /\.pdf$/i.test(uploadName)}/>
           </div>
           <div className="ocr-fields">
             <label>
@@ -696,10 +654,10 @@ export default function App() {
   const flash = (text, type = 'success') => { setNotice({ text, type }); setTimeout(() => setNotice(null), 3500) }
   const saveUser = async (form) => { try { if (modal.user) await api(`/configuration/users/${modal.user.id}`, { method: 'PATCH', body: JSON.stringify(form) }); else await api('/configuration/users', { method: 'POST', body: JSON.stringify(form) }); setModal(null); flash('User saved successfully.'); const u = await api('/configuration/users'); setUsers(u) } catch (e) { flash(e.message, 'error') } }
   const saveRole = async (form) => { try { if (modal.role) { const { code, ...body } = form; await api(`/configuration/roles/${modal.role.id}`, { method: 'PATCH', body: JSON.stringify(body) }) } else await api('/configuration/roles', { method: 'POST', body: JSON.stringify(form) }); setModal(null); flash('Role saved successfully.'); const r = await api('/configuration/roles'); setRoles(r) } catch (e) { flash(e.message, 'error') } }
-  const queueReceiptJob = (job) => { setReceiptJobs(current => [...current.filter(item => item.job_id !== job.job_id), job]); setModal(current => current?.type === 'upload' ? { ...current, backgroundJob: job } : current) }
-  const startBackgroundReceipts = async (selectedFiles) => {
-    const files = Array.from(selectedFiles || []).slice(0, 20)
-    if (!files.length) return
+  const queueReceiptJob = job => setReceiptJobs(current => [...current.filter(item => item.job_id !== job.job_id), job])
+  const startBackgroundReceipts = async (selectedFiles, limit = 20) => {
+    const selected = Array.from(selectedFiles || [])
+    const files = selected.slice(0, limit)
     let queuedCount = 0; const failures = []
     for (let index = 0; index < files.length; index += 3) {
       await Promise.all(files.slice(index, index + 3).map(async file => {
@@ -712,8 +670,9 @@ export default function App() {
       }))
     }
     if (queuedCount) flash(`${queuedCount} receipt${queuedCount > 1 ? 's' : ''} uploaded. OCR is running in the background.`)
+    for (const file of selected.slice(limit)) failures.push(`${file.name}: Upload up to 20 files at once.`)
     if (failures.length) flash(`${failures.length} receipt${failures.length > 1 ? 's' : ''} could not be queued. ${failures[0]}`, 'error')
-    if (Array.from(selectedFiles || []).length > 20) flash('Only the first 20 receipts were queued. Upload the remaining files as another batch.', 'error')
+    return failures
   }
   const uploadDocument = async (form, previewJobId) => { try { await api(previewJobId ? `/receipts/from-preview/${previewJobId}` : '/receipts', { method: 'POST', body: form }); if (previewJobId) setReceiptJobs(current => current.filter(job => job.job_id !== previewJobId)); setModal(null); flash('Upload saved with the reviewed OCR details.'); await load(true) } catch (e) { flash(e.message, 'error') } }
   const removeReceipt = async (item) => { if (!confirm(`Delete ${item.filename}?`)) return; try { await api(`/receipts/${item.id}`, { method: 'DELETE' }); flash('Document deleted.'); await load() } catch (e) { flash(e.message, 'error') } }
@@ -750,7 +709,7 @@ export default function App() {
     </nav>
     {modal?.type === 'user' && <Modal title={modal.user ? 'Edit user' : 'Add a user'} onClose={() => setModal(null)}><UserForm roles={roles} user={modal.user} onSave={saveUser} onClose={() => setModal(null)}/></Modal>}
     {modal?.type === 'role' && <Modal title={modal.role ? 'Edit role' : 'Create a role'} onClose={() => setModal(null)}><RoleForm role={modal.role} onSave={saveRole} onClose={() => setModal(null)}/></Modal>}
-    {modal?.type === 'upload' && <Modal title={'Upload receipt'} onClose={() => setModal(null)}><UploadForm type={modal.documentType === 'gas-receipt' ? 'receipt' : modal.documentType} forceGas={modal.documentType === 'gas-receipt'} vehicles={vehicles} backgroundJob={modal.backgroundJob} onJobQueued={queueReceiptJob} onSave={uploadDocument} onClose={() => setModal(null)}/></Modal>}
+    {modal?.type === 'upload' && <Modal title={'Upload receipt'} onClose={() => setModal(null)}><UploadForm type={modal.documentType === 'gas-receipt' ? 'receipt' : modal.documentType} forceGas={modal.documentType === 'gas-receipt'} vehicles={vehicles} backgroundJob={modal.backgroundJob} onJobQueued={queueReceiptJob} onBatch={startBackgroundReceipts} onSave={uploadDocument} onClose={() => setModal(null)}/></Modal>}
   </div>
 }
 
