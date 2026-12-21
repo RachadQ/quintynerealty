@@ -129,7 +129,7 @@ export default function ReceiptItems({ draftPath, onDraft, review, onChange, cur
         <label className="receipt-item-check"><input type="checkbox" disabled={row.removed} checked={!row.removed && row.taxable} onChange={e => update(i, { taxable: e.target.checked })}/>Taxable</label>
       </div>
       <label><span className="field-caption">Description</span>{row.removed && <span className="removed-note">Removed from totals</span>}<input disabled={row.removed} required value={row.description} maxLength={300} onChange={e => update(i, { description: e.target.value })}/></label>
-      <label><span className="field-caption">Before HST</span><input disabled={row.removed} required type="number" min="-1000000" max="1000000" step="0.01" value={row.amount} onChange={e => update(i, { amount: e.target.value })}/></label>
+      <label><span className="field-caption">Before HST ({currency})</span><input disabled={row.removed} required type="number" min="-1000000" max="1000000" step="0.01" value={row.amount} onChange={e => update(i, { amount: e.target.value })}/></label>
       <button type="button" className="button secondary" onClick={() => toggle(i)}>{row.removed ? "Add back" : "Remove"}</button>
     </div>)}
     <button type="button" className="button secondary" disabled={items.length >= 300}

@@ -1,3 +1,6 @@
+import ReceiptItems, { receiptCurrencies } from './ReceiptItems'
+import { reviewReceipt, totals, itemPayload } from './receiptMath'
+import CadCharge, { useCadCharge } from './CadCharge'
 import ReceiptsView from './ReceiptsView.jsx'
 import { BUSINESS_ACTIVITIES } from './businessActivities.js'
 import { validateSession } from './session.js'
@@ -298,7 +301,9 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
     hst_amount: restored.suggested_hst_amount ?? '',
     hst_reviewed: true,
     vendor: restored.suggested_vendor || '',
-    currency: (restored.suggested_currency && restored.suggested_currency !== 'CHF') ? restored.suggested_currency : 'CAD',
+    currency: restored.suggested_currency || 'CAD',
+    purchase_kind: restored.purchase_kind || 'receipt',
+    invoice_number: restored.invoice_number || '',
     business_activity: 'other',
     vehicle_id: vehicles.find(vehicle => vehicle.is_default)?.id || '',
     fuel_litres: restored.suggested_fuel_litres || restored.suggested_litres || '',
@@ -312,6 +317,19 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
   const [ocrMessage, setOcrMessage] = useState(backgroundJob?.status === 'completed' ? 'OCR is ready. Review the fields before confirming.' : backgroundJob?.error || '')
   const [previewReady, setPreviewReady] = useState(['completed', 'failed'].includes(backgroundJob?.status))
   const [detectedFields, setDetectedFields] = useState({})
+  const [scan, setScan] = useState(restored)
+  const [previewId, setPreviewId] = useState(backgroundJob?.job_id)
+  const [selection, setSelection] = useState(() => backgroundJob?.review_draft || reviewReceipt(restored))
+  const review = { ...selection, receiptTotal: form.amount, scannedItems: scan.line_items, hstCheck: scan.hst_check }
+  const business = totals(review)
+  const itemized = review.items.length > 0
+  const foreign = form.currency !== 'CAD'
+  const cad = useCadCharge(review, form.amount, scan.suggested_hst_amount)
+  const changeCurrency = currency => {
+    cad.reset()
+    setForm(current => ({ ...current, currency }))
+  }
+  const invalidReview = (foreign && !!cad.result.error) || (itemized && Number(business.subtotal) < 0)
   const previewRequest = useRef(0)
 
   useEffect(() => () => { previewRequest.current += 1 }, [])
@@ -367,6 +385,12 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
 
     const requestId = ++previewRequest.current
     setPreviewImageFailed(false)
+    setPreviewId(undefined)
+    setScan({})
+    setSelection(reviewReceipt({}))
+    cad.reset()
+    setForm(current => ({ ...current, amount: '', hst_amount: '', currency: 'CAD', purchase_kind: 'receipt',
+      invoice_number: '', ocr_text_override: '', vendor: '' }))
     setFile(primaryFile)
     setPreviewUrl('')
     setPreviewing(true)
@@ -391,6 +415,9 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
       if (['queued', 'processing'].includes(job.status)) throw new Error('OCR preview timed out.')
       if (job.status === 'failed') throw new Error(job.error || 'OCR preview failed')
       const result = job.preview || {}
+      setPreviewId(queued.job_id)
+      setScan(result)
+      setSelection(reviewReceipt(result))
       const extractedLitres = result.suggested_fuel_litres || result.suggested_litres || ''
       const isGas = forceGas || result.suggested_category === 'gas'
 
@@ -406,11 +433,13 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
         ...current,
         ocr_text_override: result.ocr_text || '',
         vendor: current.vendor || result.suggested_vendor || '',
-        amount: current.amount || result.suggested_amount || '',
+        amount: result.suggested_amount ?? '',
         hst_amount: current.hst_amount !== '' ? current.hst_amount : (result.suggested_hst_amount ?? ''),
         incurred_at: result.suggested_date || current.incurred_at,
         category: isGas ? 'gas' : (result.suggested_category || current.category),
-        currency: (result.suggested_currency && result.suggested_currency !== 'CHF') ? result.suggested_currency : (current.currency || 'CAD'),
+        currency: result.suggested_currency || 'CAD',
+        purchase_kind: result.purchase_kind || 'receipt',
+        invoice_number: result.invoice_number || '',
         fuel_litres: current.fuel_litres || extractedLitres,
         transaction_type: result.suggested_transaction_type || current.transaction_type,
       }))
@@ -431,12 +460,24 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
 
   const submit = async (event) => {
     event.preventDefault()
+    if (busy || previewing || !previewReady || invalidReview) return
     setBusy(true)
     const data = new FormData()
     Object.entries(form).forEach(([key, value]) => (value !== '' || key === 'ocr_text_override') && data.append(key, value))
-    if (file) data.append('file', file)
+    if (foreign) {
+      data.set('source_total', form.amount)
+      data.set('source_currency', form.currency)
+      data.set('currency', 'CAD')
+    }
+    if (form.amount !== '') data.set('receipt_total', form.amount)
+    const reviewed = foreign ? cad.result : itemized
+      ? { ...itemPayload(review), amount: business.total, hst_amount: business.tax } : {}
+    for (const [key, value] of Object.entries(reviewed)) {
+      if (value != null) data.set(key, key === 'line_items' ? JSON.stringify(value) : value)
+    }
+    if (file && !previewId) data.append('file', file)
     try {
-      await onSave(data, backgroundJob?.job_id)
+      await onSave(data, previewId)
     } finally {
       setBusy(false)
     }
@@ -514,12 +555,35 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
       <>
         <div className="form-row">
           <label>Record as<select name="transaction_type" value={form.transaction_type} onChange={e => setForm({ ...form, transaction_type: e.target.value })}><option value="expense">Expense</option><option value="income">Income</option></select></label>
-          <label>
-            Amount {detectedFields.amount && <span style={{ color: '#21a977', fontWeight: 'normal', fontSize: '10px' }}>(✨ Auto-detected)</span>}
-            <input name="amount" min="0" step="0.01" type="number" placeholder="0.00" value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })}/>
+          <label>Purchase type
+            <select value={form.purchase_kind} onChange={e => setForm({ ...form, purchase_kind: e.target.value })}>
+              <option value="unknown">Unknown</option><option value="receipt">Receipt</option><option value="invoice">Invoice</option>
+            </select>
           </label>
         </div>
-        <label>HST amount (included in total) {detectedFields.hst_amount != null && <small>Detected from receipt?please review</small>}<input name="hst_amount" type="number" min="0" max={form.amount === '' ? undefined : form.amount} step="0.01" value={form.hst_amount} onChange={e => setForm({ ...form, hst_amount: e.target.value })} placeholder="Not recorded"/><small>Enter the HST shown on the receipt, or 0 if none was charged. Leave blank if unknown.</small></label>
+        {form.purchase_kind === 'invoice' && <label>Invoice number
+          <input maxLength={80} value={form.invoice_number} onChange={e => setForm({ ...form, invoice_number: e.target.value })}/>
+        </label>}
+        <div className="form-row">
+          <label>Original currency
+            <select name="currency" value={form.currency} onChange={e => changeCurrency(e.target.value)}>
+              {receiptCurrencies.map(code => <option key={code}>{code}</option>)}
+            </select>
+            <small>Detected currency: {previewing ? 'Reading...' : scan.suggested_currency || 'Not detected'}</small>
+          </label>
+          <label>Original total ({form.currency})
+            <input name="amount" required={foreign} min={foreign ? '0.01' : '0'} step="0.01" type="number" inputMode="decimal"
+              value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })}/>
+          </label>
+        </div>
+        {previewReady && !previewing && <>
+          <ReceiptItems key={previewId} review={review} onChange={setSelection} currency={form.currency}
+            original={form.amount} onCurrencyChange={changeCurrency}/>
+          {foreign ? <CadCharge state={cad}/> : !itemized && <label>HST included (CAD)
+            <input name="hst_amount" type="number" min="0" max={form.amount || undefined} step="0.01"
+              value={form.hst_amount} onChange={e => setForm({ ...form, hst_amount: e.target.value })} placeholder="Not recorded"/>
+          </label>}
+        </>}
         <label>
           Vendor {detectedFields.vendor && <span style={{ color: '#21a977', fontWeight: 'normal', fontSize: '10px' }}>(✨ Auto-detected)</span>}
           <input name="vendor" value={form.vendor} placeholder="e.g. Petro-Canada" onChange={e => setForm({ ...form, vendor: e.target.value })}/>
@@ -533,7 +597,7 @@ function UploadForm({ type, onSave, onClose, onJobQueued, backgroundJob, vehicle
 
     <footer>
       <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
-      <button className="button" disabled={busy || previewing || !hasUpload}>
+      <button className="button" disabled={busy || previewing || !hasUpload || !previewReady || invalidReview}>
         {busy ? 'Uploading…' : previewing ? 'Reading…' : `Confirm & upload ${'receipt'}`}
       </button>
     </footer>

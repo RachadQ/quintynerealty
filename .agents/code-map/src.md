@@ -23,7 +23,7 @@
 - L152 `RoleForm`
 - L164 `CATEGORIES`
 - L169 `DropZone`
-- L296 `UploadForm` requires an explicit business type for each new receipt. It reuses the original preview for Re-extract and disables confirmation during processing.
+- `UploadForm` shares ReceiptItems and CadCharge for fresh and pending invoices and receipts. It shows the detected currency separately from corrections and submits reviewed items on confirmation.
 - L544 `App`
 - L710 `Reports`
 - L722 `categoryLabel`
