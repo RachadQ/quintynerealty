@@ -11,6 +11,7 @@
   "dependencies": {
     "@vitejs/plugin-react": "^5.0.2",
     "leaflet": "^1.9.4",
+    "pdfjs-dist": "^5.4.624",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "vite": "^7.1.5"

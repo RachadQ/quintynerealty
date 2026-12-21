@@ -1278,3 +1278,44 @@ label:has(> :required:enabled) > .field-caption::after {
 .cad-charge { display: grid; gap: 12px; min-width: 0; padding: 12px; border: 1px solid currentColor; border-radius: 12px; }
 .cad-charge :is(input, select) { min-width: 0; width: 100%; min-height: 48px; font-size: 16px; }
 .cad-charge p { margin: 0; overflow-wrap: anywhere; }
+
+.receipt-enlarge {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 44px;
+  justify-items: center;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  height: min(330px, 48vh);
+  padding: 6px 6px 0;
+  border: 0;
+  border-radius: 9px;
+  background: #252b3b;
+  color: white;
+  font-size: 14px; font-weight: 600;
+  cursor: zoom-in;
+}
+.receipt-enlarge:focus-visible { outline: 3px solid white; outline-offset: -4px }
+.receipt-enlarge :is(canvas, img) { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain }
+.receipt-reader[open] {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  background: #171b26;
+  color: white;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+body:has(.receipt-reader[open]) { overflow: hidden }
+.reader-scroll { flex: 1; overflow: auto; overscroll-behavior: contain }
+.reader-scroll > div { margin: auto }
+.reader-scroll :is(canvas, img) { display: block; width: 100%; height: auto }
+.reader-tools { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 12px; padding: 8px }
+.reader-tools button { min-width: 44px; min-height: 44px; border: 0; border-radius: 8px; background: white; color: #252b3b; font-size: 16px; cursor: pointer }
+.reader-tools button:disabled { opacity: .5 }

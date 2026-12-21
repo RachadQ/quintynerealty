@@ -527,9 +527,7 @@ function UploadForm({ flash, receipts, jobs, setReceiptJobs, type, onSave, onClo
         </summary>
         <section className="ocr-review">
           <div className="receipt-preview">
-            {uploadMime.startsWith('image/') ? (
-              <ReceiptImage file={file} jobId={previewId}/>
-            ) : <div><span>PDF</span><strong>{uploadName}</strong></div>}
+            <ReceiptImage file={file} jobId={previewId} pdf={uploadMime === 'application/pdf' || /\.pdf$/i.test(uploadName)}/>
           </div>
           <div className="ocr-fields">
             <label>
