@@ -143,3 +143,6 @@ useReceiptActivity checks for changes across devices and mergePreviews retains l
 ## `src/ReceiptImage.jsx`
 
 - L4 `ReceiptImage`
+- UploadForm reviews purchase_kind, invoice_number and currency. ReceiptsView displays saved invoice numbers.
+
+- CadCharge.jsx and receiptMath.cadPurchase split actual CAD charges for UploadForm and ReceiptDetails.

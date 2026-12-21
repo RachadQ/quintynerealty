@@ -40,3 +40,40 @@ export function itemPayload(review) {
     hst_override: business.manual || business.usePrinted ? Number(business.tax) : null,
   }
 }
+
+// Allocate the statement charge in cents, keeping the original item prices for review.
+export function cadPurchase(review, sourceTotal, charge, taxMode, enteredTax) {
+  const cents = value => Math.round(Number(value) * 100)
+  const gross = cents(charge)
+  if (!(gross > 0) || !(cents(sourceTotal) > 0)) return { error: 'Enter both the original total and your actual CAD charge.' }
+  const rows = review.items.filter(row => !row.removed)
+  const sum = lines => lines.reduce((n, row) => n + cents(row.amount), 0)
+  const base = rows.length ? sum(rows) : 1
+  const taxable = rows.length ? Math.max(0, sum(rows.filter(row => row.taxable))) : 1
+  if (!(base > 0)) return { error: 'Check the original item amounts before converting.' }
+  const rate = taxMode === 'none' ? 0 : 13
+  const tax = taxMode === 'manual' ? cents(enteredTax) :
+    Math.round(gross * rate * taxable / (100 * base + rate * taxable))
+  if ((taxMode === 'manual' && enteredTax === '') || !(tax >= 0 && tax <= gross)) {
+    return { error: 'Enter the Canadian HST included in your charge.' }
+  }
+  const selected = rows.filter(row => row.included)
+  const full = rows.length === selected.length
+  const businessTax = full ? tax : taxable ? Math.round(tax * Math.max(0, sum(selected.filter(row => row.taxable))) / taxable) : 0
+  let running = 0, allocated = 0
+  const items = review.items.map(row => {
+    const value = cents(row.amount)
+    if (row.removed) return { ...row, amount: Math.round(value * (gross - tax) / base) / 100 }
+    running += value
+    const next = Math.round(running * (gross - tax) / base)
+    const amount = (next - allocated) / 100
+    allocated = next
+    return { ...row, amount }
+  })
+  const net = rows.length ? sum(items.filter(row => row.included && !row.removed)) : gross - tax
+  if (net < 0) return { error: 'Check the selected business items.' }
+  return {
+    receipt_total: gross / 100, amount: (net + businessTax) / 100, hst_amount: businessTax / 100,
+    ...(rows.length ? itemPayload({ items, rate, hst_override: businessTax / 100 }) : {}),
+  }
+}

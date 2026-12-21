@@ -1262,3 +1262,19 @@ label:has(> :required:enabled) > .field-caption::after {
   .price-summary { padding: 12px }
   .vending-switch button { padding-inline: 12px }
 }
+
+.purchase-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 12px;
+}
+.purchase-fields select {
+  min-height: 48px;
+  width: 100%;
+  font-size: 16px;
+}
+.invoice-number { overflow-wrap: anywhere; }
+
+.cad-charge { display: grid; gap: 12px; min-width: 0; padding: 12px; border: 1px solid currentColor; border-radius: 12px; }
+.cad-charge :is(input, select) { min-width: 0; width: 100%; min-height: 48px; font-size: 16px; }
+.cad-charge p { margin: 0; overflow-wrap: anywhere; }
