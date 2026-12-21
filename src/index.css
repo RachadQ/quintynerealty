@@ -1159,15 +1159,8 @@ span.upload-spinner, .background-job span.upload-spinner {
   .receipt-item-review .receipt-totals { font-size: 13px }
   .receipt-grand-total { font-size: 15px }
 }
-/* Extend the native Review button across the entire ready preview. */
-.receipt-previews .background-job { position: relative }
-.receipt-previews .review-preview:enabled { position: static; transform: none }
-.receipt-previews .review-preview:enabled::after {
-  content: ""; position: absolute; inset: 0; border-radius: 14px; cursor: pointer;
-}
-.receipt-previews .review-preview:is(:hover, :focus-visible):enabled::after {
-  box-shadow: inset 0 0 0 2px #6558e8;
-}
+.receipt-previews .preview-select { position: relative; z-index: 3 }
+.receipt-previews .preview-select input { position: relative; z-index: 4 }
 
 .vendor-field { min-width: 0; display: grid; gap: 6px }
 .vendor-field [role=listbox] { border: 1px solid var(--line); border-radius: 10px; background: white; overflow: hidden }
