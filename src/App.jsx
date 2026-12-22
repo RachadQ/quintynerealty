@@ -290,12 +290,12 @@ export function DropZone({
   )
 }
 
-function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob, vehicles = [], forceGas = false }) {
+function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob, vehicles = [] }) {
   const restored = backgroundJob?.preview || {}
   const [form, setForm] = useState({
     document_type: type,
     transaction_type: restored.suggested_transaction_type || 'expense',
-    category: forceGas ? 'gas' : (restored.suggested_category || ('other')),
+    category: '',
     incurred_at: restored.suggested_date || new Date().toISOString().slice(0, 10),
     amount: restored.suggested_amount ?? '',
     hst_amount: restored.suggested_hst_amount ?? '',
@@ -351,7 +351,7 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
     setConfirmingCad(false)
     setForm(current => ({ ...current, business_activity: '', amount: '', hst_amount: '', currency: 'CAD', purchase_kind: 'receipt',
       invoice_number: '', ocr_text_override: '', vendor: '', fuel_litres: '',
-      category: forceGas ? 'gas' : 'other', transaction_type: 'expense',
+      category: '', transaction_type: 'expense',
       incurred_at: new Date().toISOString().slice(0, 10) }))
     setFile(primaryFile)
     setDetectedFields({})
@@ -383,14 +383,12 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
       setScan(result)
       setSelection(reviewReceipt(result))
       const extractedLitres = result.suggested_fuel_litres || result.suggested_litres || ''
-      const isGas = forceGas || result.suggested_category === 'gas'
 
       setDetectedFields({
         vendor: result.suggested_vendor,
         amount: result.suggested_amount,
         hst_amount: result.suggested_hst_amount,
         fuel_litres: extractedLitres,
-        category: result.suggested_category,
       })
 
       setForm(current => ({
@@ -400,7 +398,6 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
         amount: result.suggested_amount ?? '',
         hst_amount: current.hst_amount !== '' ? current.hst_amount : (result.suggested_hst_amount ?? ''),
         incurred_at: result.suggested_date || current.incurred_at,
-        category: isGas ? 'gas' : (result.suggested_category || current.category),
         currency: result.suggested_currency || 'CAD',
         purchase_kind: result.purchase_kind || 'receipt',
         invoice_number: result.invoice_number || '',
@@ -424,13 +421,13 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
 
   const submit = event => {
     event.preventDefault()
-    if (busy || previewing || !previewReady || invalidReview || !form.business_activity) return
+    if (busy || previewing || !previewReady || invalidReview || !form.business_activity || !form.category) return
     if (foreign) setConfirmingCad(true)
     else saveReview()
   }
 
   const saveReview = async converted => {
-    if (busy || !form.business_activity || (foreign && !converted)) return
+    if (busy || !form.business_activity || !form.category || (foreign && !converted)) return
     setBusy(true)
     const data = new FormData()
     Object.entries(form).forEach(([key, value]) => (value !== '' || key === 'ocr_text_override') && data.append(key, value))
@@ -536,7 +533,13 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
 
     <div className="form-row">
       <label>Date<input name="incurred_at" required type="date" value={form.incurred_at} onChange={e => setForm({ ...form, incurred_at: e.target.value })}/></label>
-      <label>Category<select name="category" value={form.category} onChange={e => setForm({ ...form, category: e.target.value })}>{CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+      <label>Category (required)
+        <select required autoComplete="off" name="category" value={form.category}
+          onChange={e => setForm({ ...form, category: e.target.value })}>
+          <option value="" disabled>Select a category</option>
+          {CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </label>
     </div>
 
     {type === 'receipt' && form.category === 'gas' && (
@@ -730,7 +733,7 @@ export default function App() {
     </nav>
     {modal?.type === 'user' && <Modal title={modal.user ? 'Edit user' : 'Add a user'} onClose={() => setModal(null)}><UserForm roles={roles} user={modal.user} onSave={saveUser} onClose={() => setModal(null)}/></Modal>}
     {modal?.type === 'role' && <Modal title={modal.role ? 'Edit role' : 'Create a role'} onClose={() => setModal(null)}><RoleForm role={modal.role} onSave={saveRole} onClose={() => setModal(null)}/></Modal>}
-    {modal?.type === 'upload' && <Modal title={'Upload receipt'} onClose={() => setModal(null)}><UploadForm type={modal.documentType === 'gas-receipt' ? 'receipt' : modal.documentType} forceGas={modal.documentType === 'gas-receipt'} vehicles={vehicles} backgroundJob={modal.backgroundJob} onJobQueued={queueReceiptJob} onBatch={startBackgroundReceipts} onSave={uploadDocument} onClose={() => setModal(null)}/></Modal>}
+    {modal?.type === 'upload' && <Modal title={'Upload receipt'} onClose={() => setModal(null)}><UploadForm type={modal.documentType === 'gas-receipt' ? 'receipt' : modal.documentType} vehicles={vehicles} backgroundJob={modal.backgroundJob} onJobQueued={queueReceiptJob} onBatch={startBackgroundReceipts} onSave={uploadDocument} onClose={() => setModal(null)}/></Modal>}
   </div>
 }
 
