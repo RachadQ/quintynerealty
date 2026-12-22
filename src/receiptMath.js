@@ -81,6 +81,12 @@ export function cadPurchase(review, sourceTotal, charge, taxMode, enteredTax) {
   const gross = cents(charge)
   if (!(gross > 0) || !(cents(sourceTotal) > 0)) return { error: 'Enter both the original total and your actual CAD charge.' }
   const rows = review.items.filter(row => !row.removed)
+  // Removing every line is different from a manual upload with no scanned items.
+  if (!rows.length && review.items.length) {
+    const payload = itemPayload({ items: review.items, rate: review.rate, hst_override: 0 })
+    if (!payload.line_items.length) return { error: 'Add a valid item or restore a removed item.' }
+    return { ...payload, receipt_total: gross / 100, amount: 0, hst_amount: 0 }
+  }
   const sum = lines => lines.reduce((n, row) => n + cents(row.amount), 0)
   const base = rows.length ? sum(rows) : 1
   const taxable = rows.length ? Math.max(0, sum(rows.filter(row => row.taxable))) : 1

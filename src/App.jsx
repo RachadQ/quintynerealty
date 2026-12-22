@@ -350,7 +350,9 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
     setSelection(reviewReceipt({}))
     cad.reset()
     setForm(current => ({ ...current, amount: '', hst_amount: '', currency: 'CAD', purchase_kind: 'receipt',
-      invoice_number: '', ocr_text_override: '', vendor: '' }))
+      invoice_number: '', ocr_text_override: '', vendor: '', fuel_litres: '',
+      category: forceGas ? 'gas' : 'other', transaction_type: 'expense',
+      incurred_at: new Date().toISOString().slice(0, 10) }))
     setFile(primaryFile)
     setDetectedFields({})
     setPreviewing(true)
@@ -426,6 +428,10 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
     setBusy(true)
     const data = new FormData()
     Object.entries(form).forEach(([key, value]) => (value !== '' || key === 'ocr_text_override') && data.append(key, value))
+    if (form.document_type !== 'receipt' || form.category !== 'gas') {
+      data.delete('vehicle_id')
+      data.delete('fuel_litres')
+    }
     if (foreign) {
       data.set('source_total', form.amount)
       data.set('source_currency', form.currency)
@@ -491,6 +497,25 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
       </details>
     )}
 
+    {type === 'receipt' && previewReady && !previewing && <>
+      <small>Detected currency: {scan.suggested_currency || 'Not detected'}</small>
+      {!itemized && <label>Currency
+        <select name="currency" value={form.currency} onChange={e => changeCurrency(e.target.value)}>
+          {receiptCurrencies.map(code => <option key={code}>{code}</option>)}
+        </select>
+      </label>}
+      {(!itemized || (foreign && !(Number(scan.suggested_amount) > 0))) && <label>Original total ({form.currency})
+        <input name="amount" required={foreign} min={foreign ? '0.01' : '0'} step="0.01" type="number" inputMode="decimal"
+          value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })}/>
+      </label>}
+      <ReceiptItems key={previewId} review={review} onChange={setSelection} currency={form.currency}
+        original={form.amount} onCurrencyChange={changeCurrency}/>
+      {foreign ? <CadCharge state={cad}/> : !itemized && <label>HST included (CAD)
+        <input name="hst_amount" type="number" min="0" max={form.amount || undefined} step="0.01"
+          value={form.hst_amount} onChange={e => setForm({ ...form, hst_amount: e.target.value })} placeholder="Not recorded"/>
+      </label>}
+    </>}
+
     <label>Business / industry type<select name="business_activity" value={form.business_activity} onChange={e => setForm({ ...form, business_activity: e.target.value })}>{BUSINESS_ACTIVITIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
 
     <div className="form-row">
@@ -522,26 +547,6 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
         {form.purchase_kind === 'invoice' && <label>Invoice number
           <input maxLength={80} value={form.invoice_number} onChange={e => setForm({ ...form, invoice_number: e.target.value })}/>
         </label>}
-        <div className="form-row">
-          <label>Original currency
-            <select name="currency" value={form.currency} onChange={e => changeCurrency(e.target.value)}>
-              {receiptCurrencies.map(code => <option key={code}>{code}</option>)}
-            </select>
-            <small>Detected currency: {previewing ? 'Reading...' : scan.suggested_currency || 'Not detected'}</small>
-          </label>
-          <label>Original total ({form.currency})
-            <input name="amount" required={foreign} min={foreign ? '0.01' : '0'} step="0.01" type="number" inputMode="decimal"
-              value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })}/>
-          </label>
-        </div>
-        {previewReady && !previewing && <>
-          <ReceiptItems key={previewId} review={review} onChange={setSelection} currency={form.currency}
-            original={form.amount} onCurrencyChange={changeCurrency}/>
-          {foreign ? <CadCharge state={cad}/> : !itemized && <label>HST included (CAD)
-            <input name="hst_amount" type="number" min="0" max={form.amount || undefined} step="0.01"
-              value={form.hst_amount} onChange={e => setForm({ ...form, hst_amount: e.target.value })} placeholder="Not recorded"/>
-          </label>}
-        </>}
         <label>
           Vendor {detectedFields.vendor && <span style={{ color: '#21a977', fontWeight: 'normal', fontSize: '10px' }}>(✨ Auto-detected)</span>}
           <input name="vendor" value={form.vendor} placeholder="e.g. Petro-Canada" onChange={e => setForm({ ...form, vendor: e.target.value })}/>
