@@ -1340,3 +1340,57 @@ body:has(.receipt-reader[open]) { overflow: hidden }
   .total-editor { width: 100%; height: 100dvh; max-width: none; max-height: none; border-radius: 0 }
   .total-editor .form { min-height: 100%; padding-top: calc(20px + env(safe-area-inset-top)) }
 }
+.report-switch {
+  display: flex;
+  gap: 4px;
+  width: min(100%, 340px);
+  padding: 4px;
+  margin-bottom: 18px;
+  border-radius: 12px;
+  background: var(--violet-soft);
+}
+.report-switch button {
+  flex: 1;
+  min-height: 44px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 700;
+  cursor: pointer;
+}
+.report-switch [aria-pressed=true] { background: var(--violet); color: white }
+.report-entries.panel { padding: 18px; overflow-wrap: anywhere }
+.report-entries > label { display: grid; gap: 6px; font-weight: 600; font-size: 14px }
+.report-entries > label input {
+  width: 100%; min-width: 0; min-height: 48px; padding: 10px;
+  border: 1px solid var(--line); border-radius: 9px; font-size: 16px;
+}
+.report-entries > p { color: var(--muted); font-size: 14px }
+.report-entry {
+  width: 100%; padding: 16px 0; background: transparent; text-align: left;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center; gap: 12px; cursor: pointer; color: var(--muted);
+  border: 0; border-top: 1px solid var(--line); overflow-wrap: anywhere;
+}
+.report-entry > span { display: grid; gap: 5px; font-size: 13px }
+.report-entry strong { font-size: 15px; color: var(--ink) }
+.report-entry-memo {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: pre-wrap;
+  color: var(--ink);
+}
+.form textarea.receipt-memo { font-size: 16px; padding: 10px; border: 1px solid var(--line); border-radius: 9px }
+.report-entry b { color: var(--violet); font-size: 14px }
+.report-entry > span:nth-child(2) { text-align: right; font-variant-numeric: tabular-nums }
+.receipt-info > h3 { overflow-wrap: anywhere }
+@media (max-width: 700px) {
+  .report-switch { width: 100% }
+  .report-entry { grid-template-columns: minmax(0, 1fr) auto; gap: 10px }
+  .report-entry > span:first-child { grid-column: 1 / -1 }
+  .report-entry > span:nth-child(2) { text-align: left }
+  .section-head .report-filters select { min-height: 48px; font-size: 16px; min-width: 0 }
+}

@@ -8,7 +8,7 @@ import { API_URL, api } from './api.js'
 import { BUSINESS_ACTIVITIES, businessActivityLabel, normalizeBusinessActivity } from './businessActivities.js'
 
 const money = item => new Intl.NumberFormat(undefined, { style: 'currency', currency: item.currency === 'CHF' ? 'CAD' : item.currency || 'CAD' }).format(item.amount || 0)
-const date = value => value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value)) : 'Not recorded'
+const date = value => value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(value)) : 'Not recorded'
 const category = value => value === 'job_expense' ? 'Business expenses' : value?.replaceAll('_', ' ')
 
 export function usePreviewDeletion(onDismiss, onDeleteStarted, onDeleteFailed) {
@@ -183,7 +183,12 @@ export default function ReceiptsView({ items, onReceipts, previews, onDismiss, o
   </section>
 }
 
-function ReceiptDetails({ onReceipts, item, canEdit, Modal, onClose, onRefresh }) {
+export function ReceiptDetails({ onReceipts, item, canEdit, Modal, onClose, onRefresh, reportCategories }) {
+  const [changes, setChanges] = useState({})
+  const field = (name, initial) => ({
+    name, value: changes[name] ?? initial ?? '',
+    onChange: event => setChanges({ ...changes, [name]: event.target.value }),
+  })
   const [activity, setActivity] = useState(normalizeBusinessActivity(item.business_activity))
   const [memo, setMemo] = useState(item.memo || '')
   const [review, setReview] = useState(() => item.review_draft || reviewReceipt(item))
@@ -214,11 +219,36 @@ function ReceiptDetails({ onReceipts, item, canEdit, Modal, onClose, onRefresh }
     setBusy(true); setError('')
     try {
       await waitForReview(draftPath)?.catch(() => {})
-      await api(`/receipts/${item.id}`, { method: 'PATCH', body: JSON.stringify({ business_activity: activity, ...(memo !== (item.memo || '') ? { memo } : {}), ...(foreign ? { ...cad.result, source_currency: item.currency, source_total: Number(original) } : editing ? itemPayload(review) : item.hst_rate_bps != null ? {} : { hst_amount: hst === '' ? null : Number(hst) }) }) }); await onRefresh(); onClose() }
+      const saved = await api(`/receipts/${item.id}`, { method: 'PATCH', body: JSON.stringify({
+        ...changes,
+        ...(activity !== normalizeBusinessActivity(item.business_activity) ? { business_activity: activity } : {}),
+        ...(memo !== (item.memo || '') ? { memo } : {}),
+        ...(foreign ? { ...cad.result, source_currency: item.currency, source_total: Number(original) }
+          : editing ? itemPayload(review)
+          : item.hst_rate_bps == null && String(hst) !== String(item.hst_amount ?? '')
+            ? { hst_amount: hst === '' ? null : Number(hst) } : {}),
+      }) })
+      await onRefresh(saved)
+      onClose()
+    }
     catch (e) { setError(e.message) }
     finally { setBusy(false) }
   }
   return <Modal title="Receipt details" onClose={onClose}><div className="receipt-info"><h3>{item.vendor || item.filename}</h3><dl>{item.source_currency && <div><dt>Original charge</dt><dd>{item.source_total} {item.source_currency}</dd></div>}{item.purchase_kind === 'invoice' && <div><dt>Invoice</dt><dd className="invoice-number">{item.invoice_number || 'No number'}</dd></div>}<div><dt>Business type</dt><dd>{businessActivityLabel(item.business_activity)}</dd></div><div><dt>Date</dt><dd>{date(item.incurred_at)}</dd></div><div><dt>Business subtotal</dt><dd>{item.business_subtotal == null || item.hst_amount == null ? 'Unknown' : money({ ...item, amount: item.business_subtotal })}</dd></div><div><dt>Business HST</dt><dd>{item.hst_amount == null ? 'Not recorded' : money({ ...item, amount: item.hst_amount })}</dd></div><div><dt>Business total</dt><dd>{item.amount == null ? 'Not recorded' : money(item)}</dd></div><div><dt>Transaction</dt><dd>{item.transaction_type === 'income' ? 'Income' : 'Expense'}</dd></div><div><dt>Category</dt><dd>{item.category_label || category(item.category)}</dd></div></dl>{!canEdit && item.memo && <section><h4>Memo</h4><p className="receipt-memo">{item.memo}</p></section>}{canEdit && <form className="form" onSubmit={save}><label>Business / industry type<select value={activity} onChange={e => setActivity(e.target.value)}>{BUSINESS_ACTIVITIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+      {reportCategories && <>
+        <label>Vendor<input maxLength={160} {...field('vendor', item.vendor)}/></label>
+        <div className="form-row">
+          <label>Date<input required type="date" {...field('incurred_at', item.incurred_at?.slice(0, 10))}/></label>
+          <label>Record as<select {...field('transaction_type', item.transaction_type || 'expense')}>
+            <option value="expense">Expense</option><option value="income">Income</option>
+          </select></label>
+        </div>
+        <label>Category<select required {...field('category', item.category)}>
+          {reportCategories.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select></label>
+        {!editing && !item.line_items?.length && item.hst_rate_bps == null &&
+          <label>Business total (CAD)<input required type="number" inputMode="decimal" step="0.01" min="0" {...field('amount', item.amount)}/></label>}
+      </>}
       <label>Memo (optional)
         <textarea className="receipt-memo" name="memo" rows={3} maxLength={1000} placeholder="What was this purchase for?"
           value={memo} onChange={e => setMemo(e.target.value)}/>
@@ -226,11 +256,14 @@ function ReceiptDetails({ onReceipts, item, canEdit, Modal, onClose, onRefresh }
       {editing ? <ReceiptItems draftPath={draftPath}
         onDraft={draft => onReceipts(rows => rows.map(row => row.id === item.id ? { ...row, review_draft: draft } : row))}
         review={review} onChange={setReview} currency={item.currency} original={item.receipt_total ?? item.amount}/> : <>
-      <button type="button" className="button secondary" onClick={() => setEditing(true)}>Edit purchased items</button>
+      <button type="button" className="button secondary" onClick={() => {
+        setChanges(({ amount, ...rest }) => rest)
+        setEditing(true)
+      }}>Edit purchased items</button>
       {!foreign && item.hst_rate_bps == null && <label>HST amount (included in total)<input type="number" min="0" max={item.amount ?? undefined} step="0.01" value={hst} onChange={e => setHst(e.target.value)} placeholder="Not recorded"/><small>Enter the amount on the original receipt, or 0 if no HST was charged.</small></label>}</>}
       {foreign && <>
         <label>Original charge ({item.currency})<input required type="number" step="0.01" min="0.01" value={original} onChange={e => setOriginal(e.target.value)}/></label>
         <CadCharge state={cad}/>
       </>}
-      {error && <p role="alert">{error}</p>}<button className="button" disabled={busy || !!(foreign && cad.result.error) || (editing && (!review.items.length || Number(totals(review).subtotal) < 0))}>{busy ? 'Saving…' : 'Save receipt details'}</button></form>}<div className="receipt-info-preview">{preview && !previewError ? item.mime_type === 'application/pdf' ? <ReceiptViewer key={preview} url={preview} pdf/> : <img alt={item.filename} src={preview} onError={() => setPreviewError(true)}/> : (!item.web_url || item.onedrive_pending || item.storage_provider === 'onedrive') && <p>{previewError ? 'Preview unavailable. Open the original below.' : 'Loading preview…'}</p>}</div>{!editing && item.line_items?.length > 0 && <section><h3>Reviewed items</h3>{item.line_items.map((line, index) => <p key={index} className={line.removed ? 'is-removed' : ''}>{line.removed ? 'Removed' : line.included ? 'Business' : 'Excluded'}: {line.description}: {money({ ...item, amount: line.amount })}</p>)}{item.receipt_total != null && <p>Original receipt total: {money({ ...item, amount: item.receipt_total })}</p>}</section>}{item.ocr_text && <details><summary>Extracted text</summary><pre>{item.ocr_text}</pre></details>}<a className="button secondary" href={item.web_url || `${API_URL}/receipts/${item.id}/file`} target="_blank" rel="noreferrer">Open original receipt</a></div></Modal>
+      {error && <p role="alert">{error}</p>}<footer><button className="button" disabled={busy || !!(foreign && cad.result.error) || (editing && (!review.items.length || Number(totals(review).subtotal) < 0))}>{busy ? 'Saving…' : 'Save receipt details'}</button></footer></form>}<div className="receipt-info-preview">{preview && !previewError ? item.mime_type === 'application/pdf' ? <ReceiptViewer key={preview} url={preview} pdf/> : <img alt={item.filename} src={preview} onError={() => setPreviewError(true)}/> : (!item.web_url || item.onedrive_pending || item.storage_provider === 'onedrive') && <p>{previewError ? 'Preview unavailable. Open the original below.' : 'Loading preview…'}</p>}</div>{!editing && item.line_items?.length > 0 && <section><h3>Reviewed items</h3>{item.line_items.map((line, index) => <p key={index} className={line.removed ? 'is-removed' : ''}>{line.removed ? 'Removed' : line.included ? 'Business' : 'Excluded'}: {line.description}: {money({ ...item, amount: line.amount })}</p>)}{item.receipt_total != null && <p>Original receipt total: {money({ ...item, amount: item.receipt_total })}</p>}</section>}{item.ocr_text && <details><summary>Extracted text</summary><pre>{item.ocr_text}</pre></details>}<a className="button secondary" href={item.web_url || `${API_URL}/receipts/${item.id}/file`} target="_blank" rel="noreferrer">Open original receipt</a></div></Modal>
 }
