@@ -1,6 +1,6 @@
 import ReceiptItems, { receiptCurrencies } from './ReceiptItems'
 import { reviewReceipt, totals, itemPayload } from './receiptMath'
-import CadCharge, { useCadCharge } from './CadCharge'
+import { CadConfirmation } from './CadCharge'
 import ReceiptsView from './ReceiptsView.jsx'
 import { BUSINESS_ACTIVITIES } from './businessActivities.js'
 import { validateSession } from './session.js'
@@ -323,12 +323,12 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
   const business = totals(review)
   const itemized = review.items.length > 0
   const foreign = form.currency !== 'CAD'
-  const cad = useCadCharge(review, form.amount, scan.suggested_hst_amount)
+  const [confirmingCad, setConfirmingCad] = useState(false)
   const changeCurrency = currency => {
-    cad.reset()
+    setConfirmingCad(false)
     setForm(current => ({ ...current, currency }))
   }
-  const invalidReview = (foreign && !!cad.result.error) || (itemized && Number(business.subtotal) < 0)
+  const invalidReview = itemized && Number(business.subtotal) < 0
   const previewRequest = useRef(0)
 
   useEffect(() => () => { previewRequest.current += 1 }, [])
@@ -348,7 +348,7 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
     setPreviewId(undefined)
     setScan({})
     setSelection(reviewReceipt({}))
-    cad.reset()
+    setConfirmingCad(false)
     setForm(current => ({ ...current, amount: '', hst_amount: '', currency: 'CAD', purchase_kind: 'receipt',
       invoice_number: '', ocr_text_override: '', vendor: '', fuel_litres: '',
       category: forceGas ? 'gas' : 'other', transaction_type: 'expense',
@@ -422,9 +422,15 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
     }
   }
 
-  const submit = async (event) => {
+  const submit = event => {
     event.preventDefault()
     if (busy || previewing || !previewReady || invalidReview) return
+    if (foreign) setConfirmingCad(true)
+    else saveReview()
+  }
+
+  const saveReview = async converted => {
+    if (busy || (foreign && !converted)) return
     setBusy(true)
     const data = new FormData()
     Object.entries(form).forEach(([key, value]) => (value !== '' || key === 'ocr_text_override') && data.append(key, value))
@@ -438,7 +444,7 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
       data.set('currency', 'CAD')
     }
     if (form.amount !== '') data.set('receipt_total', form.amount)
-    const reviewed = foreign ? cad.result : itemized
+    const reviewed = foreign ? converted : itemized
       ? { ...itemPayload(review), amount: business.total, hst_amount: business.tax } : {}
     for (const [key, value] of Object.entries(reviewed)) {
       if (value != null) data.set(key, key === 'line_items' ? JSON.stringify(value) : value)
@@ -447,6 +453,7 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
     try {
       await onSave(data, previewId)
     } finally {
+      setConfirmingCad(false)
       setBusy(false)
     }
   }
@@ -510,7 +517,10 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
       </label>}
       <ReceiptItems key={previewId} review={review} onChange={setSelection} currency={form.currency}
         original={form.amount} onCurrencyChange={changeCurrency}/>
-      {foreign ? <CadCharge state={cad}/> : !itemized && <label>HST included (CAD)
+      {confirmingCad && foreign && <CadConfirmation review={review} original={form.amount}
+        currency={form.currency} detectedHst={scan.suggested_hst_amount} busy={busy}
+        onCancel={() => setConfirmingCad(false)} onConfirm={saveReview}/>}
+      {!foreign && !itemized && <label>HST included (CAD)
         <input name="hst_amount" type="number" min="0" max={form.amount || undefined} step="0.01"
           value={form.hst_amount} onChange={e => setForm({ ...form, hst_amount: e.target.value })} placeholder="Not recorded"/>
       </label>}
@@ -561,7 +571,7 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
     <footer>
       <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
       <button className="button" disabled={busy || previewing || !hasUpload || !previewReady || invalidReview}>
-        {busy ? 'Uploading…' : previewing ? 'Reading…' : `Confirm & upload ${'receipt'}`}
+        {busy ? 'Uploading…' : previewing ? 'Reading…' : foreign ? 'Continue to confirmation' : 'Confirm & upload receipt'}
       </button>
     </footer>
   </form>

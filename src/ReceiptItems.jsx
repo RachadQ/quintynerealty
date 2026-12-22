@@ -45,7 +45,7 @@ function TotalEditor({ review, currency, onCurrencyChange, onApply, onClose }) {
         <small>{tax === '' ? 'Calculated from the total. Enter an exact tax amount to override.' : 'Manual HST stays fixed. Clear to recalculate.'}</small>
       </label>
       {result.error ? <p role="alert">{result.error}</p> : <p role="status">Before HST: {result.subtotal} {code}. Selected item prices will adjust proportionally.</p>}
-      {code !== 'CAD' && <small>The actual CAD charge and Canadian HST are entered separately below the item review.</small>}
+      {code !== 'CAD' && onCurrencyChange && <small>Confirm the CAD charge before uploading.</small>}
       <footer>
         <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
         <button className="button" disabled={!!result.error}>Apply changes</button>

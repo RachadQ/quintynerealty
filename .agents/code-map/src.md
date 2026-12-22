@@ -24,7 +24,7 @@
 - L164 `CATEGORIES`
 - L169 `DropZone`
 - `startBackgroundReceipts` returns per-file errors for the upload dialog. `queueReceiptJob` updates Pending Reviews without replacing the active file.
-- `UploadForm` shares ReceiptItems and CadCharge for fresh and pending invoices and receipts. It shows the detected currency separately from corrections and submits reviewed items on confirmation.
+- `UploadForm` uses ReceiptItems for fresh and pending uploads. CadConfirmation collects the posted amount only at foreign purchase confirmation. It shows the detected currency separately from corrections and submits reviewed items on confirmation.
 - L544 `App`
 - L710 `Reports`
 - L722 `categoryLabel`
@@ -148,4 +148,4 @@ useReceiptActivity checks for changes across devices and mergePreviews retains l
 - `ReceiptImage` loads local or authenticated files. `ReceiptViewer` opens the zoom dialog. `PdfPage` renders pages via src/pdfReader.js.
 - UploadForm reviews purchase_kind, invoice_number and currency. ReceiptsView displays saved invoice numbers.
 
-- CadCharge.jsx and receiptMath.cadPurchase split actual CAD charges for UploadForm and ReceiptDetails.
+- CadCharge.jsx (CadConfirmation and CadCharge) and receiptMath.cadPurchase split actual CAD charges for UploadForm and ReceiptDetails.
