@@ -29,7 +29,7 @@
 - `Reports` shares year and business filters across Summary and Entries.
 
 ## `src/ReportEntries.jsx`
-- `ReportEntries` lists filtered saved entries with searchable memo previews, opens ReceiptDetails and refreshes after edits.
+- `ReportEntries` paginates saved entries after search, date, category, transaction and total filters, opens ReceiptDetails and refreshes after edits.
 - L722 `categoryLabel`
 - L723 `money`
 - L725 `canFrom`

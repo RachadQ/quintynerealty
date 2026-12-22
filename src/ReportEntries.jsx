@@ -1,17 +1,21 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import { businessActivityLabel } from './businessActivities'
 import { ReceiptDetails } from './ReceiptsView'
 
 const cad = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' })
 const amount = value => value == null ? 'Unknown' : cad.format(value)
+const emptyFilters = { search: '', from: '', to: '', category: '', type: '', min: '', max: '' }
 
 export default function ReportEntries({ year, activity, canEdit, Modal, categories, onSaved }) {
   const [rows, setRows] = useState(null)
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
   const [selected, setSelected] = useState(null)
-  const [search, setSearch] = useState('')
+  const [filters, setFilters] = useState(emptyFilters)
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useState(10)
+  const listStart = useRef(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -36,16 +40,68 @@ export default function ReportEntries({ year, activity, canEdit, Modal, categori
   for (const row of rows) {
     if (row.category) choices.set(row.category, row.category_label || choices.get(row.category) || row.category)
   }
+  const field = name => ({
+    value: filters[name],
+    onChange: event => {
+      setFilters({ ...filters, [name]: event.target.value })
+      setPage(1)
+    },
+  })
+  const { search, from, to, category, type, min, max } = filters
   const query = search.trim().toLowerCase()
-  const shown = rows.filter(row => [row.vendor, row.filename, row.invoice_number, choices.get(row.category), row.memo]
-    .some(value => !query || value?.toLowerCase().includes(query)))
+  const invalidDates = from && to && from > to
+  const invalidAmounts = min !== '' && max !== '' && Number(min) > Number(max)
+  const matches = rows.filter(row => {
+    const date = row.incurred_at?.slice(0, 10)
+    if (from && (!date || date < from)) return false
+    if (to && (!date || date > to)) return false
+    if (category && row.category !== category) return false
+    if (type && (row.transaction_type || 'expense') !== type) return false
+    if (min !== '' && (row.amount == null || Number(row.amount) < Number(min))) return false
+    if (max !== '' && (row.amount == null || Number(row.amount) > Number(max))) return false
+    return !query || [row.vendor, row.filename, row.invoice_number, choices.get(row.category), row.memo]
+      .some(value => value?.toLowerCase().includes(query))
+  })
+  const pages = Math.ceil(matches.length / size)
+  const activePage = Math.min(page, pages || 1)
+  const start = (activePage - 1) * size
+  const shown = matches.slice(start, start + size)
+  const goTo = next => {
+    setPage(next)
+    listStart.current.focus({ preventScroll: true })
+    listStart.current.scrollIntoView({ block: 'start' })
+  }
   const current = rows.find(row => row.id === selected)
   return <section className="report-entries panel" aria-label="Report entries">
     <label>Search entries
-      <input type="search" placeholder="Vendor, invoice, category or memo" value={search} onChange={e => setSearch(e.target.value)}/>
+      <input type="search" placeholder="Vendor, invoice, category or memo" {...field('search')}/>
     </label>
-    <p role="status">{shown.length} {shown.length === 1 ? 'entry' : 'entries'} · CAD · Profit and loss uses amounts before HST.</p>
-    {!shown.length && <p>{query ? 'No entries match your search.' : 'No saved entries for these filters.'}</p>}
+    <div className="entry-filters">
+      <label>From date<input type="date" {...field('from')}/></label>
+      <label>To date<input type="date" {...field('to')}/></label>
+      <label>Category<select {...field('category')}>
+        <option value="">All categories</option>
+        {[...choices].map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select></label>
+      <label>Transaction<select {...field('type')}>
+        <option value="">Income & expenses</option>
+        <option value="income">Income</option>
+        <option value="expense">Expenses</option>
+      </select></label>
+      <label>Min total (CAD)<input type="number" inputMode="decimal" step="0.01" {...field('min')}/></label>
+      <label>Max total (CAD)<input type="number" inputMode="decimal" step="0.01" {...field('max')}/></label>
+      <label>Per page<select value={size} onChange={event => { setSize(Number(event.target.value)); setPage(1) }}>
+        {[10, 25, 50].map(n => <option key={n}>{n}</option>)}
+      </select></label>
+      <button className="button secondary" type="button" onClick={() => { setFilters(emptyFilters); setPage(1) }}>Clear filters</button>
+    </div>
+    {invalidDates && <p role="alert">The end date must be on or after the start date.</p>}
+    {invalidAmounts && <p role="alert">The maximum total must be at least the minimum.</p>}
+    {year !== 'all' && (from || to) && <p>Showing dates within {year}. Select All years for a range across years.</p>}
+    <p ref={listStart} tabIndex={-1} role="status" className="entry-count">
+      {matches.length ? `${start + 1}–${start + shown.length} of ` : ''}{matches.length} {matches.length === 1 ? 'entry' : 'entries'} · CAD · Profit and loss uses amounts before HST.
+    </p>
+    {!shown.length && !invalidDates && !invalidAmounts && <p>{query ? 'No entries match your search.' : 'No saved entries for these filters.'}</p>}
     {shown.map(item => <button key={item.id} type="button" className="report-entry" onClick={() => setSelected(item.id)}>
       <span>
         <strong>{item.vendor || item.filename || 'Unknown vendor'}</strong>
@@ -61,6 +117,11 @@ export default function ReportEntries({ year, activity, canEdit, Modal, categori
       </span>
       <b>{canEdit ? 'View & edit' : 'View'}</b>
     </button>)}
+    {pages > 1 && <div className="entry-pages" role="group" aria-label="Entry pages">
+      <button type="button" className="button secondary" disabled={activePage === 1} onClick={() => goTo(activePage - 1)}>Previous</button>
+      <span>Page {activePage} of {pages}</span>
+      <button type="button" className="button secondary" disabled={activePage === pages} onClick={() => goTo(activePage + 1)}>Next</button>
+    </div>}
     {current && <ReceiptDetails key={current.id} item={current} onReceipts={setRows}
       canEdit={canEdit} Modal={Modal} reportCategories={[...choices]} onClose={() => setSelected(null)}
       onRefresh={saved => {

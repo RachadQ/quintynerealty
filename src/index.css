@@ -1361,11 +1361,25 @@ body:has(.receipt-reader[open]) { overflow: hidden }
 }
 .report-switch [aria-pressed=true] { background: var(--violet); color: white }
 .report-entries.panel { padding: 18px; overflow-wrap: anywhere }
-.report-entries > label { display: grid; gap: 6px; font-weight: 600; font-size: 14px }
-.report-entries > label input {
-  width: 100%; min-width: 0; min-height: 48px; padding: 10px;
-  border: 1px solid var(--line); border-radius: 9px; font-size: 16px;
+.entry-filters {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: end; gap: 12px; margin-top: 12px;
 }
+.entry-count { scroll-margin-top: 90px }
+.entry-pages {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px;
+  padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px;
+}
+.entry-pages .button, .entry-filters .button { min-height: 48px; padding-inline: 10px }
+.report-entries > label, .entry-filters label { display: grid; gap: 6px; font-weight: 600; font-size: 14px; min-width: 0 }
+.report-entries > label input, .entry-filters :is(input, select) {
+  width: 100%; min-width: 0; min-height: 48px; padding: 10px;
+  border: 1px solid var(--line); border-radius: 9px; font-size: 16px; background: white; color: var(--ink);
+}
+@media (max-width: 1100px) {
+  .entry-filters { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
+.report-entries > p[role="alert"] { color: #a52232 }
 .report-entries > p { color: var(--muted); font-size: 14px }
 .report-entry {
   width: 100%; padding: 16px 0; background: transparent; text-align: left;
@@ -1389,6 +1403,10 @@ body:has(.receipt-reader[open]) { overflow: hidden }
 .receipt-info > h3 { overflow-wrap: anywhere }
 @media (max-width: 700px) {
   .report-switch { width: 100% }
+  .report-entries.panel { padding: 12px }
+  .entry-filters { gap: 10px 8px }
+  .entry-filters :is(input, select) { padding-inline: 4px }
+  .entry-pages { gap: 8px }
   .report-entry { grid-template-columns: minmax(0, 1fr) auto; gap: 10px }
   .report-entry > span:first-child { grid-column: 1 / -1 }
   .report-entry > span:nth-child(2) { text-align: left }
