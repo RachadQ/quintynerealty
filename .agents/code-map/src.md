@@ -26,7 +26,7 @@
 - `startBackgroundReceipts` returns per-file errors for the upload dialog. `queueReceiptJob` updates Pending Reviews without replacing the active file.
 - `UploadForm` uses ReceiptItems for fresh and pending uploads. CadConfirmation collects the posted CAD total. For itemized purchases cadPurchase uses the reviewed HST, rate and selected items. It shows the detected currency separately from corrections and submits reviewed items on confirmation.
 - L544 `App`
-- `Reports` shares year and business filters across Summary and Entries.
+- `App` synchronizes the collapsible `reportMenu` with the report switch. `Reports` shares year and business filters across Summary and Entries.
 
 ## `src/ReportEntries.jsx`
 - `ReportEntries` paginates saved entries after search, date, category, transaction and total filters, opens ReceiptDetails and refreshes after edits.

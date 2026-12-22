@@ -607,6 +607,8 @@ export default function App() {
   const [summary, setSummary] = useState(null)
   const [reportRevision, setReportRevision] = useState(0)
   const [reportError, setReportError] = useState('')
+  const [reportsOpen, setReportsOpen] = useState(false)
+  const [entries, setEntries] = useState(false)
   const [reportYear, setReportYear] = useState('all')
   const [reportActivity, setReportActivity] = useState('')
   const [modal, setModal] = useState(null)
@@ -716,12 +718,32 @@ export default function App() {
   if (loading) return <div className="loading"><div className="spinner"/><span>Loading Quintyne Realty inc…</span></div>
   if (!session?.user) return <Login onSignedIn={finishGoogleSignIn} error={notice?.type === 'error' ? notice.text : null} />
 
-  const changeView = (next) => { setView(next); setMobileMenu(false); window.scrollTo({ top: 0, behavior: 'smooth' }) }
+  const changeView = (next) => { setView(next); setReportsOpen(false); setMobileMenu(false); window.scrollTo({ top: 0, behavior: 'smooth' }) }
+  const reportMenu = (mobile, label, icon) => {
+    const menuId = mobile ? 'mobile-report-links' : 'report-links'
+    return <>
+      <button className={view === 'reports' ? 'active report-toggle' : 'report-toggle'}
+        aria-expanded={reportsOpen} aria-controls={menuId}
+        onClick={() => { setMobileMenu(false); setReportsOpen(!reportsOpen) }}>
+        <span aria-hidden="true">{icon}</span>{mobile ? <small>{label}</small> : label}
+      </button>
+      <div id={menuId} className="report-links" hidden={!reportsOpen}>
+        {['Summary', 'Entries'].map(label => {
+          const showEntries = label === 'Entries'
+          const active = view === 'reports' && entries === showEntries
+          return <button key={label} className={active ? 'active' : ''}
+            aria-current={active ? 'page' : undefined}
+            onClick={() => { setEntries(showEntries); changeView('reports') }}>{label}</button>
+        })}
+      </div>
+    </>
+  }
+
   const activeJobCount = receiptJobs.filter(job => ['queued', 'processing'].includes(job.status)).length
   return <div className="shell">
     <aside>
       <div className="brand"><img className="brand-logo small" src={companyLogo} alt="Quintyne Realty inc"/><div><strong>Quintyne Realty inc</strong><span>Administration</span></div></div>
-      <nav>{NAV.map(([id, label, icon]) => <div className="nav-group" key={id}><button className={view === id ? 'active' : ''} onClick={() => changeView(id)}><span>{icon}</span>{label}</button></div>)}</nav>
+      <nav>{NAV.map(([id, label, icon]) => <div className="nav-group" key={id}>{id === 'reports' ? reportMenu(false, label, icon) : <button className={view === id ? 'active' : ''} onClick={() => changeView(id)}><span>{icon}</span>{label}</button>}</div>)}</nav>
       <div className="account"><div className="avatar">{initials(session.user.full_name)}</div><div><strong>{session.user.full_name}</strong><span>{session.user.email}</span></div><button onClick={logout} title="Sign out">↪</button></div>
     </aside>
     <header className="mobile-header"><img className="brand-logo small" src={companyLogo} alt="Quintyne Realty inc"/><div><strong>Quintyne Realty inc</strong><span>{NAV.find(n => n[0] === view)?.[1]}</span></div><button onClick={logout} aria-label="Sign out">↪</button></header>
@@ -733,7 +755,7 @@ export default function App() {
       {view === 'roles' && <section><div className="section-head"><div><h2>Roles & permissions</h2><p>Group permissions into reusable access profiles.</p></div>{can('CONFIG_ROLES_CREATE') && <button className="button" onClick={() => setModal({ type: 'role' })}>+ New role</button>}</div><div className="card-grid">{roles.map(r => <article className="role-card" key={r.id}><div className="role-icon">◇</div><div className="role-title"><h3>{r.name}</h3><span className={`status ${r.is_active ? 'on' : 'off'}`}>{r.is_active ? 'Active' : 'Inactive'}</span></div><code>{r.code}</code><p>{r.permissions?.length || 0} permissions assigned</p><div className="chips">{r.permissions?.slice(0, 3).map(p => <span key={p}>{p.replaceAll('_', ' ').toLowerCase()}</span>)}{r.permissions?.length > 3 && <span>+{r.permissions.length - 3} more</span>}</div>{can('CONFIG_ROLES_UPDATE') && <button className="text-button" onClick={() => setModal({ type: 'role', role: r })}>Edit role →</button>}</article>)}{!roles.length && <Empty text="No roles have been created."/>}</div></section>}
       {view === 'receipts' && (can('RECEIPTS_READ') ? <ReceiptsView items={receipts} previews={receiptJobs} can={can} isAdmin={session.user.is_super_admin} DropZone={DropZone} Modal={Modal} onUpload={() => setModal({type:'upload', documentType:'receipt'})} onFiles={startBackgroundReceipts} onReview={backgroundJob => setModal({type:'upload', documentType:'receipt', backgroundJob})} onDismiss={(id, message) => { setReceiptJobs(current => current.filter(job => job.job_id !== id)); if (message) flash(message) }} onDeleteStarted={id => setReceiptJobs(current => current.map(job => job.job_id === id ? { ...job, previous_status: job.status, status: 'deleting' } : job))} onDeleteFailed={id => setReceiptJobs(current => current.map(job => job.job_id === id ? { ...job, status: job.previous_status || 'completed', previous_status: undefined } : job))} onReextractAll={async previews => { const results = await Promise.allSettled(previews.map(preview => api(`/receipts/preview/${preview.job_id}/re-extract`, { method: 'POST' }))); setReceiptJobs(current => current.map(job => results.find((result, index) => result.status === 'fulfilled' && previews[index].job_id === job.job_id) ? { ...job, status: 'queued', stage: 'queued', needs_processing: true, reextracting: true } : job)); const failed = results.filter(result => result.status === 'rejected').length; if (failed) flash(`${failed} invoice${failed === 1 ? '' : 's'} could not be re-extracted.`, 'error'); else flash(`Re-extraction started for ${previews.length} invoice${previews.length === 1 ? '' : 's'}.`) }} onDelete={removeReceipt} onRefresh={() => load(true)}/> : <Empty text="You do not have permission to view receipts."/>)}
       {view === 'gas' && can('RECEIPTS_READ') && <GasVehicles vehicles={vehicles} receipts={receipts.filter(item => item.category === 'gas' && item.vehicle_id)} canCreate={can('RECEIPTS_CREATE')} canDelete={can('RECEIPTS_DELETE')} onRefresh={async () => setVehicles(await api('/vehicles'))} onAddReceipt={() => setModal({type:'upload', documentType:'gas-receipt'})}/>}
-      {view === 'reports' && can('RECEIPTS_READ') && <Reports
+      {view === 'reports' && can('RECEIPTS_READ') && <Reports entries={entries} setEntries={setEntries}
         canEdit={can('RECEIPTS_UPDATE')} error={reportError} retry={() => setReportRevision(n => n + 1)}
         onSaved={saved => {
           setReceipts(rows => rows.map(row => row.id === saved.id ? saved : row))
@@ -745,8 +767,10 @@ export default function App() {
     </main>
     {mobileMenu && <div className="mobile-more" onClick={() => setMobileMenu(false)}><div onClick={e => e.stopPropagation()}><header><strong>Administration</strong><button onClick={() => setMobileMenu(false)}>×</button></header>{NAV.filter(([id]) => ['users','roles','audit'].includes(id)).map(([id,label,icon]) => <button key={id} onClick={() => changeView(id)}><span>{icon}</span>{label}<b>›</b></button>)}</div></div>}
     <nav className="mobile-nav" aria-label="Primary navigation">
-      {NAV.filter(([id]) => ['receipts','gas','reports','overview'].includes(id)).map(([id,label,icon]) => <button key={id} className={view === id ? 'active' : ''} onClick={() => changeView(id)}><span>{icon}</span><small>{label}</small></button>)}
-      <button className={['users','roles','audit'].includes(view) ? 'active' : ''} onClick={() => setMobileMenu(true)}><span>•••</span><small>More</small></button>
+      {NAV.filter(([id]) => ['receipts','gas','reports','overview'].includes(id)).map(([id,label,icon]) => id === 'reports'
+        ? <div className="mobile-reports" key={id}>{reportMenu(true, label, icon)}</div>
+        : <button key={id} className={view === id ? 'active' : ''} onClick={() => changeView(id)}><span>{icon}</span><small>{label}</small></button>)}
+      <button className={['users','roles','audit'].includes(view) ? 'active' : ''} onClick={() => { setReportsOpen(false); setMobileMenu(true) }}><span>•••</span><small>More</small></button>
     </nav>
     {modal?.type === 'user' && <Modal title={modal.user ? 'Edit user' : 'Add a user'} onClose={() => setModal(null)}><UserForm roles={roles} user={modal.user} onSave={saveUser} onClose={() => setModal(null)}/></Modal>}
     {modal?.type === 'role' && <Modal title={modal.role ? 'Edit role' : 'Create a role'} onClose={() => setModal(null)}><RoleForm role={modal.role} onSave={saveRole} onClose={() => setModal(null)}/></Modal>}
@@ -755,8 +779,7 @@ export default function App() {
 }
 
 
-function Reports({ summary, year, setYear, receipts, activity, setActivity, canEdit, onSaved, error, retry }) {
-  const [entries, setEntries] = useState(false)
+function Reports({ entries, setEntries, summary, year, setYear, receipts, activity, setActivity, canEdit, onSaved, error, retry }) {
   const reportYears = [...new Set([...(year === 'all' ? [] : [year]), new Date().getFullYear(), ...receipts
     .filter(item => item.document_type === 'receipt' && item.amount != null && item.incurred_at)
     .map(item => new Date(item.incurred_at).getUTCFullYear())
