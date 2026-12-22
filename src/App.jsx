@@ -304,7 +304,7 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
     currency: restored.suggested_currency || 'CAD',
     purchase_kind: restored.purchase_kind || 'receipt',
     invoice_number: restored.invoice_number || '',
-    business_activity: 'other',
+    business_activity: '',
     vehicle_id: vehicles.find(vehicle => vehicle.is_default)?.id || '',
     fuel_litres: restored.suggested_fuel_litres || restored.suggested_litres || '',
     ocr_text_override: restored.ocr_text || '',
@@ -349,7 +349,7 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
     setScan({})
     setSelection(reviewReceipt({}))
     setConfirmingCad(false)
-    setForm(current => ({ ...current, amount: '', hst_amount: '', currency: 'CAD', purchase_kind: 'receipt',
+    setForm(current => ({ ...current, business_activity: '', amount: '', hst_amount: '', currency: 'CAD', purchase_kind: 'receipt',
       invoice_number: '', ocr_text_override: '', vendor: '', fuel_litres: '',
       category: forceGas ? 'gas' : 'other', transaction_type: 'expense',
       incurred_at: new Date().toISOString().slice(0, 10) }))
@@ -424,13 +424,13 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
 
   const submit = event => {
     event.preventDefault()
-    if (busy || previewing || !previewReady || invalidReview) return
+    if (busy || previewing || !previewReady || invalidReview || !form.business_activity) return
     if (foreign) setConfirmingCad(true)
     else saveReview()
   }
 
   const saveReview = async converted => {
-    if (busy || (foreign && !converted)) return
+    if (busy || !form.business_activity || (foreign && !converted)) return
     setBusy(true)
     const data = new FormData()
     Object.entries(form).forEach(([key, value]) => (value !== '' || key === 'ocr_text_override') && data.append(key, value))
@@ -526,7 +526,13 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
       </label>}
     </>}
 
-    <label>Business / industry type<select name="business_activity" value={form.business_activity} onChange={e => setForm({ ...form, business_activity: e.target.value })}>{BUSINESS_ACTIVITIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+    <label>Business / industry type (required)
+      <select required autoComplete="off" name="business_activity" value={form.business_activity}
+        onChange={e => setForm({ ...form, business_activity: e.target.value })}>
+        <option value="" disabled>Select a business / industry type</option>
+        {BUSINESS_ACTIVITIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select>
+    </label>
 
     <div className="form-row">
       <label>Date<input name="incurred_at" required type="date" value={form.incurred_at} onChange={e => setForm({ ...form, incurred_at: e.target.value })}/></label>
