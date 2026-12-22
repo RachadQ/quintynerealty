@@ -110,6 +110,13 @@ export function ReceiptViewer({ url, pdf }) {
       <span>Enlarge preview</span>
     </button>
     {createPortal(<dialog className="receipt-reader" ref={dialog} aria-label="Receipt viewer"
+      onClick={event => {
+        if (event.target !== event.currentTarget) return
+        const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect()
+        if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) {
+          event.currentTarget.close()
+        }
+      }}
       onClose={() => { setOpen(false); setPage(1); setZoom(1) }}>
       <div className="reader-tools">
         <button type="button" aria-label="Zoom out" disabled={zoom <= 1} onClick={() => setZoom(zoom - .5)}>−</button>

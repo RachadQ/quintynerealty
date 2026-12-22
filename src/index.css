@@ -1294,17 +1294,21 @@ label:has(> :required:enabled) > .field-caption::after {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  width: 100%;
-  max-width: none;
-  height: 100vh;
-  height: 100dvh;
-  max-height: none;
-  margin: 0;
+  width: min(680px, 90vw);
+  max-width: calc(100vw - 2 * max(16px, env(safe-area-inset-left), env(safe-area-inset-right)));
+  height: min(840px, 80vh);
+  height: min(840px, 80dvh);
+  max-height: calc(100dvh - 2 * max(16px, env(safe-area-inset-top), env(safe-area-inset-bottom)));
+  margin: auto;
   border: 0;
+  border-radius: 16px;
+  box-shadow: 0 16px 56px #10152755;
+  overflow: hidden;
   background: #171b26;
   color: white;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: 0;
 }
+.receipt-reader::backdrop { background: rgb(15 23 42 / 40%) }
 body:has(.receipt-reader[open]) { overflow: hidden }
 .reader-scroll { flex: 1; overflow: auto; overscroll-behavior: contain }
 .reader-scroll > div { margin: auto }
