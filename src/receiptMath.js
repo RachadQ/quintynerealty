@@ -91,15 +91,28 @@ export function cadPurchase(review, sourceTotal, charge, taxMode, enteredTax) {
   const base = rows.length ? sum(rows) : 1
   const taxable = rows.length ? Math.max(0, sum(rows.filter(row => row.taxable))) : 1
   if (!(base > 0)) return { error: 'Check the original item amounts before converting.' }
-  const rate = taxMode === 'none' ? 0 : 13
-  const tax = taxMode === 'manual' ? cents(enteredTax) :
-    Math.round(gross * rate * taxable / (100 * base + rate * taxable))
+  const selected = rows.filter(row => row.included)
+  const full = rows.length === selected.length
+  const business = taxMode === 'reviewed' ? totals(review) : null
+  const rate = business ? business.bps / 100 : taxMode === 'none' ? 0 : 13
+  let tax, businessTax
+  if (business) {
+    // The reviewed HST belongs only to the selected items. Allocate the posted
+    // charge using that exact tax, including manual, printed and zero amounts.
+    const selectedTax = selected.length ? cents(business.tax) : 0
+    const excludedBase = sum(rows.filter(row => !row.included && row.taxable))
+    const excludedTax = Math.round(Math.max(0, excludedBase) * business.bps / 10000)
+    const reviewedGross = base + selectedTax + excludedTax
+    tax = Math.round(gross * (selectedTax + excludedTax) / reviewedGross)
+    businessTax = Math.round(gross * selectedTax / reviewedGross)
+  } else {
+    tax = taxMode === 'manual' ? cents(enteredTax) :
+      Math.round(gross * rate * taxable / (100 * base + rate * taxable))
+    businessTax = full ? tax : taxable ? Math.round(tax * Math.max(0, sum(selected.filter(row => row.taxable))) / taxable) : 0
+  }
   if ((taxMode === 'manual' && enteredTax === '') || !(tax >= 0 && tax <= gross)) {
     return { error: 'Enter the Canadian HST included in your charge.' }
   }
-  const selected = rows.filter(row => row.included)
-  const full = rows.length === selected.length
-  const businessTax = full ? tax : taxable ? Math.round(tax * Math.max(0, sum(selected.filter(row => row.taxable))) / taxable) : 0
   let running = 0, allocated = 0
   const items = review.items.map(row => {
     const value = cents(row.amount)

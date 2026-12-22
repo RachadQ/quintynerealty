@@ -24,7 +24,7 @@
 - L164 `CATEGORIES`
 - L169 `DropZone`
 - `startBackgroundReceipts` returns per-file errors for the upload dialog. `queueReceiptJob` updates Pending Reviews without replacing the active file.
-- `UploadForm` uses ReceiptItems for fresh and pending uploads. CadConfirmation collects the posted amount only at foreign purchase confirmation. It shows the detected currency separately from corrections and submits reviewed items on confirmation.
+- `UploadForm` uses ReceiptItems for fresh and pending uploads. CadConfirmation collects the posted CAD total. For itemized purchases cadPurchase uses the reviewed HST, rate and selected items. It shows the detected currency separately from corrections and submits reviewed items on confirmation.
 - L544 `App`
 - L710 `Reports`
 - L722 `categoryLabel`

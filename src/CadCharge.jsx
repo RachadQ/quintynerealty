@@ -40,8 +40,8 @@ export function CadConfirmation({ review, original, currency, detectedHst, busy,
   const dialog = useRef(null)
   const [charge, setCharge] = useState('')
   const [tax, setTax] = useState('')
-  const knownTax = review.items.length ? Number(totals(review).tax) : detectedHst
-  const mode = tax !== '' ? 'manual' : knownTax === 0 ? 'none' : 'included'
+  const business = review.items.length ? totals(review) : null
+  const mode = business ? 'reviewed' : tax !== '' ? 'manual' : detectedHst === 0 ? 'none' : 'included'
   const result = cadPurchase(review, original, charge, mode, tax)
   useEffect(() => {
     const element = dialog.current
@@ -57,17 +57,19 @@ export function CadConfirmation({ review, original, currency, detectedHst, busy,
     }}>
       <h3>Confirm purchase</h3>
       <p>Original charge: {original} {currency}</p>
+      {business && <p>Reviewed business total {business.total} {currency} including {business.tax} {currency} HST.
+        Use Back to edit these amounts.</p>}
       <label>Posted total in CAD
         <input required disabled={busy} type="number" min="0.01" step="0.01" inputMode="decimal"
           value={charge} onChange={e => setCharge(e.target.value)}/>
         <small>Enter the full charge from your statement, including tax.</small>
       </label>
-      <label>HST included in CAD
+      {!business && <label>HST included in CAD
         <input disabled={busy} type="number" min="0" max={charge || undefined} step="0.01" inputMode="decimal"
-          required={knownTax == null} value={tax} onChange={e => setTax(e.target.value)}/>
-        <small>{knownTax == null ? 'Enter the tax amount or zero.' :
-          knownTax === 0 ? 'Leave blank for no HST.' : 'Leave blank for 13% included on taxable items. Enter 0 for no HST.'}</small>
-      </label>
+          required={detectedHst == null} value={tax} onChange={e => setTax(e.target.value)}/>
+        <small>{detectedHst == null ? 'Enter the tax amount or zero.' :
+          detectedHst === 0 ? 'Leave blank for no HST.' : 'Leave blank for 13% included on taxable items. Enter 0 for no HST.'}</small>
+      </label>}
       {charge && <p role="status">{result.error || `Business total ${result.amount.toFixed(2)} CAD including ${result.hst_amount.toFixed(2)} CAD HST`}</p>}
       <footer>
         <button type="button" className="button secondary" disabled={busy} onClick={onCancel}>Back</button>
