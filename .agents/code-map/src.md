@@ -159,7 +159,7 @@ useReceiptActivity checks for changes across devices and mergePreviews retains l
 
 ## `src/ReceiptImage.jsx`
 
-- `ReceiptImage` loads local or authenticated files. `ReceiptViewer` accepts previewWidth for PDF rendering and opens the zoom dialog. `PdfPage` renders pages via src/pdfReader.js.
+- `ReceiptImage` loads local or authenticated files. `ReceiptViewer` supports inline width fitting, zoom, page navigation and a full-page dialog. `trimPage` removes outer white margins from inline PDF canvases only. `PdfPage` renders pages via src/pdfReader.js.
 - UploadForm accepts an optional memo and requires explicit business activity and category selections for each upload and reviews purchase_kind, invoice_number and currency. ReceiptsView displays saved invoice numbers.
 
 - CadCharge.jsx (CadConfirmation and CadCharge) and receiptMath.cadPurchase split actual CAD charges for UploadForm and ReceiptDetails.
