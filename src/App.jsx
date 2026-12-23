@@ -464,6 +464,10 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
   const uploadName = file?.name || backgroundJob?.filename
 
   return <form className="form receipt-entry-form" onSubmit={submit}>
+    {hasUpload && <div className="receipt-preview" role="region" aria-label="Document preview">
+      <ReceiptImage file={file} jobId={previewId} pdf={uploadMime === 'application/pdf' || /\.pdf$/i.test(uploadName)}/>
+    </div>}
+    <div className="receipt-review-fields">
     <DropZone
       multiple
       currentFileName={uploadName}
@@ -481,15 +485,12 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
     {hasUpload && <div className={`ocr-state ${previewing ? 'working' : ''}`}><i/>{ocrMessage}</div>}
 
     {hasUpload && (
-      <details className="ocr-details-toggle" open>
+      <details className="ocr-details-toggle">
         <summary className="ocr-toggle-summary">
-          <span>🔍 View {'receipt'} preview & extracted text</span>
+          <span>🔍 Extracted text</span>
           <small className="ocr-toggle-badge">{previewing ? 'Reading…' : form.ocr_text_override ? 'Text captured' : 'Tap to collapse / expand'}</small>
         </summary>
         <section className="ocr-review">
-          <div className="receipt-preview">
-            <ReceiptImage file={file} jobId={previewId} pdf={uploadMime === 'application/pdf' || /\.pdf$/i.test(uploadName)}/>
-          </div>
           <div className="ocr-fields">
             <label>
               Extracted text <small>Edit this if OCR read anything incorrectly</small>
@@ -587,6 +588,7 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
         {busy ? 'Saving…' : previewing ? 'Reading…' : foreign ? 'Continue to confirmation' : hasUpload ? 'Confirm & upload receipt' : 'Save manual entry'}
       </button>
     </footer>
+    </div>
   </form>
 }
 

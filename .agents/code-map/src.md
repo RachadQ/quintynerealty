@@ -24,7 +24,7 @@
 - L164 `CATEGORIES`
 - L169 `DropZone`
 - `startBackgroundReceipts` pauses further batches on 403, keeps blocked files available for retry in this tab and returns per-file errors for the upload dialog. `queueReceiptJob` updates Pending Reviews without replacing the active file.
-- `UploadForm` uses ReceiptItems for manual entries, fresh uploads and pending reviews. CadConfirmation collects the posted CAD total. For itemized purchases cadPurchase uses the reviewed HST, rate and selected items. It shows the detected currency separately from corrections and submits reviewed items on confirmation.
+- `UploadForm` keeps the document on the right and scrolls review fields on the left at 1000px and wider. It uses ReceiptItems for manual entries, fresh uploads and pending reviews. CadConfirmation collects the posted CAD total. For itemized purchases cadPurchase uses the reviewed HST, rate and selected items. It shows the detected currency separately from corrections and submits reviewed items on confirmation.
 - L544 `App`
 - `App` synchronizes the collapsible `reportMenu` with the report switch. `Reports` shares year and business filters across Summary and Entries.
 
@@ -159,7 +159,7 @@ useReceiptActivity checks for changes across devices and mergePreviews retains l
 
 ## `src/ReceiptImage.jsx`
 
-- `ReceiptImage` loads local or authenticated files. `ReceiptViewer` opens the zoom dialog. `PdfPage` renders pages via src/pdfReader.js.
+- `ReceiptImage` loads local or authenticated files. `ReceiptViewer` accepts previewWidth for PDF rendering and opens the zoom dialog. `PdfPage` renders pages via src/pdfReader.js.
 - UploadForm accepts an optional memo and requires explicit business activity and category selections for each upload and reviews purchase_kind, invoice_number and currency. ReceiptsView displays saved invoice numbers.
 
 - CadCharge.jsx (CadConfirmation and CadCharge) and receiptMath.cadPurchase split actual CAD charges for UploadForm and ReceiptDetails.

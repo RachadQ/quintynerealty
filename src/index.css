@@ -1511,3 +1511,48 @@ body:has(.receipt-reader[open]) { overflow: hidden }
 .business-type .preview-actions { display: flex; flex-wrap: wrap; gap: 8px }
 .business-type .button { min-height: 44px; white-space: normal }
 .business-type select { width: 100%; text-overflow: ellipsis }
+
+/* Keep the document in view while the receipt fields scroll independently. */
+.receipt-review-fields { display: contents }
+.receipt-review-fields > label { display: block; margin-bottom: 16px; font-size: 12px; font-weight: 600; color: #555e70 }
+.receipt-entry-form > .receipt-preview { margin-bottom: 16px }
+.receipt-entry-form .ocr-review { grid-template-columns: minmax(0, 1fr) }
+.modal:has(> .receipt-entry-form) > header .icon-button { min-width: 44px; min-height: 44px }
+@media (min-width: 1000px) {
+  .modal:has(> .receipt-entry-form > .receipt-preview) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    width: min(1680px, 100vw - 48px);
+    height: calc(100dvh - 48px);
+    max-height: none;
+    overflow: hidden;
+  }
+  .form.receipt-entry-form:has(> .receipt-preview) {
+    display: grid;
+    grid-template-columns: minmax(480px, 46%) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    min-height: 0;
+    padding: 0;
+  }
+  .receipt-preview + .receipt-review-fields {
+    display: block;
+    grid-area: 1 / 1;
+    min-width: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 20px 24px 22px;
+  }
+  .receipt-entry-form > .receipt-preview {
+    grid-area: 1 / 2;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    min-height: 0;
+    max-height: none;
+    margin: 0;
+    padding: 12px 12px 0;
+    border-radius: 0;
+  }
+  .receipt-entry-form .receipt-enlarge,
+  .receipt-entry-form .receipt-enlarge img { height: 100%; max-height: none }
+  .receipt-entry-form .receipt-enlarge span { color: white; font-size: 14px }
+}

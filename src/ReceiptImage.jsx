@@ -66,10 +66,10 @@ export default function ReceiptImage({ file, jobId, pdf = false }) {
     <button type="button" className="button secondary" onClick={() => setAttempt(n => n + 1)}>Retry preview</button>
   </div>
   if (!url) return <div role="status"><div className="spinner small"/><strong>Loading preview...</strong></div>
-  return <ReceiptViewer key={url} url={url} pdf={pdf}/>
+  return <ReceiptViewer key={url} url={url} pdf={pdf} previewWidth={1440}/>
 }
 
-export function ReceiptViewer({ url, pdf }) {
+export function ReceiptViewer({ url, pdf, previewWidth = 640 }) {
   const dialog = useRef(null)
   const [documentPdf, setDocumentPdf] = useState(null)
   const [page, setPage] = useState(1)
@@ -106,7 +106,7 @@ export function ReceiptViewer({ url, pdf }) {
       setOpen(true)
       dialog.current.showModal()
     }}>
-      {renderPage(1, 640)}
+      {renderPage(1, previewWidth)}
       <span>Enlarge preview</span>
     </button>
     {createPortal(<dialog className="receipt-reader" ref={dialog} aria-label="Receipt viewer"
