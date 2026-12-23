@@ -1,3 +1,4 @@
+import VendorField, { VendorHistory } from './VendorField'
 import ReportEntries from './ReportEntries'
 import ReceiptItems, { receiptCurrencies } from './ReceiptItems'
 import { reviewReceipt, totals, itemPayload } from './receiptMath'
@@ -566,10 +567,8 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
         {form.purchase_kind === 'invoice' && <label>Invoice number
           <input maxLength={80} value={form.invoice_number} onChange={e => setForm({ ...form, invoice_number: e.target.value })}/>
         </label>}
-        <label>
-          Vendor {detectedFields.vendor && <span style={{ color: '#21a977', fontWeight: 'normal', fontSize: '10px' }}>(✨ Auto-detected)</span>}
-          <input name="vendor" value={form.vendor} placeholder="e.g. Petro-Canada" onChange={e => setForm({ ...form, vendor: e.target.value })}/>
-        </label>
+        <VendorField value={form.vendor} detected={Boolean(detectedFields.vendor && form.vendor === detectedFields.vendor)}
+          onChange={vendor => setForm(current => ({ ...current, vendor }))}/>
         <label>Memo (optional)
           <textarea className="receipt-memo" name="memo" rows={3} maxLength={1000}
             placeholder="Add a note about this entry" value={form.memo}
@@ -773,7 +772,7 @@ export default function App() {
   const navigation = NAV.filter(([id]) => id === 'overview' || can(viewPermissions[id] || 'RECEIPTS_READ'))
   const more = navigation.filter(([id]) => ['vending', 'users', 'roles', 'audit'].includes(id))
   const activeJobCount = receiptJobs.filter(job => ['queued', 'processing'].includes(job.status)).length
-  return <BusinessTypes key={session.user.id} admin={session.user.is_super_admin}><div className="shell">
+  return <BusinessTypes key={session.user.id} admin={session.user.is_super_admin}><VendorHistory.Provider value={receipts}><div className="shell">
     <aside>
       <div className="brand"><img className="brand-logo small" src={companyLogo} alt="Quintyne Realty inc"/><div><strong>Quintyne Realty inc</strong><span>Administration</span></div></div>
       <nav>{navigation.map(([id, label, icon]) => <div className="nav-group" key={id}>{id === 'reports' ? reportMenu(false, label, icon) : <button className={view === id ? 'active' : ''} onClick={() => changeView(id)}><span>{icon}</span>{label}</button>}</div>)}</nav>
@@ -809,7 +808,7 @@ export default function App() {
     {modal?.type === 'user' && <Modal title={modal.user ? 'Edit user' : 'Add a user'} onClose={() => setModal(null)}><UserForm roles={roles} user={modal.user} onSave={saveUser} onClose={() => setModal(null)}/></Modal>}
     {modal?.type === 'role' && <Modal title={modal.role ? 'Edit role' : 'Create a role'} onClose={() => setModal(null)}><RoleForm role={modal.role} onSave={saveRole} onClose={() => setModal(null)}/></Modal>}
     {modal?.type === 'upload' && <Modal title={'Add receipt or invoice'} onClose={() => setModal(null)}><UploadForm type={modal.documentType === 'gas-receipt' ? 'receipt' : modal.documentType} vehicles={vehicles} backgroundJob={modal.backgroundJob} onJobQueued={queueReceiptJob} onBatch={startBackgroundReceipts} onSave={uploadDocument} onClose={() => setModal(null)}/></Modal>}
-  </div></BusinessTypes>
+  </div></VendorHistory.Provider></BusinessTypes>
 }
 
 

@@ -163,3 +163,7 @@ useReceiptActivity checks for changes across devices and mergePreviews retains l
 - UploadForm accepts an optional memo and requires explicit business activity and category selections for each upload and reviews purchase_kind, invoice_number and currency. ReceiptsView displays saved invoice numbers.
 
 - CadCharge.jsx (CadConfirmation and CadCharge) and receiptMath.cadPurchase split actual CAD charges for UploadForm and ReceiptDetails.
+
+## `src/VendorField.jsx`
+
+- `VendorHistory` supplies the current receipt list to `VendorField` in UploadForm and ReceiptDetails. `vendorNames` deduplicates visible names and includes Meta. Selection changes only the vendor.

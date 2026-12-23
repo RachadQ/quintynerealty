@@ -1571,3 +1571,17 @@ body:has(.receipt-reader[open]) { overflow: hidden }
   .receipt-entry-form > .receipt-preview { min-height: 0; grid-template-columns: minmax(0, 1fr) }
   .invoice-pane { height: min(440px, 48vh) }
 }
+
+.vendor-field { min-width: 0; margin-bottom: 16px }
+.vendor-field label { font-size: 12px; font-weight: 600; color: #555e70 }
+.vendor-field label span { color: #157654; font-weight: 400 }
+.vendor-field [role=listbox] {
+  list-style: none; padding: 0; margin: 4px 0 0; border: 1px solid var(--line);
+  border-radius: 10px; overflow: hidden; background: white;
+}
+.vendor-field [role=option] {
+  display: flex; align-items: center; min-height: 44px; padding: 10px 12px;
+  font-size: 15px; overflow-wrap: anywhere; cursor: pointer; scroll-margin-block: 84px;
+}
+.vendor-field [role=option] + [role=option] { border-top: 1px solid var(--line) }
+.vendor-field [role=option]:is(:hover, [aria-selected=true]) { color: #4439a8; background: #efedff }

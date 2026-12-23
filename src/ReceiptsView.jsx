@@ -1,3 +1,4 @@
+import VendorField from './VendorField'
 import { BusinessTypeField, useBusinessTypes } from './BusinessTypes'
 import { ReceiptViewer } from './ReceiptImage.jsx'
 import CadCharge, { useCadCharge } from './CadCharge'
@@ -281,7 +282,8 @@ export function ReceiptDetails({ onReceipts, item, canEdit, Modal, onClose, onRe
   }
   return <Modal title="Receipt details" onClose={onClose}><div className="receipt-info"><h3>{item.vendor || item.filename || 'Manual entry'}</h3><dl>{item.source_currency && <div><dt>Original charge</dt><dd>{item.source_total} {item.source_currency}</dd></div>}{item.purchase_kind === 'invoice' && <div><dt>Invoice</dt><dd className="invoice-number">{item.invoice_number || 'No number'}</dd></div>}<div><dt>Business type</dt><dd>{businessActivityLabel(item.business_activity)}</dd></div><div><dt>Date</dt><dd>{date(item.incurred_at)}</dd></div><div><dt>Business subtotal</dt><dd>{item.business_subtotal == null ? 'Unknown' : money({ ...item, amount: item.business_subtotal })}</dd></div><div><dt>Business HST</dt><dd>{item.hst_amount == null ? 'Not recorded' : money({ ...item, amount: item.hst_amount })}</dd></div><div><dt>Business total</dt><dd>{item.amount == null ? 'Not recorded' : money(item)}</dd></div><div><dt>Transaction</dt><dd>{item.transaction_type === 'income' ? 'Income' : 'Expense'}</dd></div><div><dt>Category</dt><dd>{item.category_label || category(item.category)}</dd></div></dl>{!canEdit && item.memo && <section><h4>Memo</h4><p className="receipt-memo">{item.memo}</p></section>}{canEdit && <form className="form receipt-entry-form" onSubmit={save}><BusinessTypeField value={activity} onChange={setActivity} disabled={busy} adding={addingType} setAdding={setAddingType}/>
       {reportCategories && <>
-        <label>Vendor<input maxLength={160} {...field('vendor', item.vendor)}/></label>
+        <VendorField value={changes.vendor ?? item.vendor ?? ''}
+          onChange={vendor => setChanges(current => ({ ...current, vendor }))}/>
         <div className="form-row">
           <label>Record as<select {...field('transaction_type', item.transaction_type || 'expense')}>
             <option value="expense">Expense</option><option value="income">Income</option>
