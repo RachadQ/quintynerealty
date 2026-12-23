@@ -1,3 +1,4 @@
+import { BusinessTypeField, useBusinessTypes } from './BusinessTypes'
 import { ReceiptViewer } from './ReceiptImage.jsx'
 import CadCharge, { useCadCharge } from './CadCharge'
 import { LoadingIndicator, ReceiptProgress } from './ReceiptProgress.jsx'
@@ -5,7 +6,7 @@ import ReceiptItems, { waitForReview } from './ReceiptItems'
 import { reviewReceipt, totals, itemPayload, correctBusinessTotal } from './receiptMath'
 import { useEffect, useRef, useState } from 'react'
 import { API_URL, api } from './api.js'
-import { BUSINESS_ACTIVITIES, businessActivityLabel, normalizeBusinessActivity } from './businessActivities.js'
+import { normalizeBusinessActivity } from './businessActivities.js'
 
 const money = item => new Intl.NumberFormat(undefined, { style: 'currency', currency: item.currency === 'CHF' ? 'CAD' : item.currency || 'CAD' }).format(item.amount || 0)
 const date = value => value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(value)) : 'Not recorded'
@@ -84,6 +85,7 @@ export function usePreviewDeletion(onDismiss, onDeleteStarted, onDeleteFailed) {
 const RECEIPTS_PER_PAGE = 10
 
 export default function ReceiptsView({ items, onReceipts, previews, onDismiss, onDeleteStarted, onDeleteFailed, onReextractAll, can, isAdmin, DropZone, Modal, onUpload, onFiles, onReview, onDelete, onRefresh }) {
+  const { choices, businessActivityLabel } = useBusinessTypes()
   const { discard, discarding, discardMessage, selectedPreviews, toggleSelected, discardSelected, batchDeleting } = usePreviewDeletion(onDismiss, onDeleteStarted, onDeleteFailed)
   const [cloud, setCloud] = useState(null)
   const [cloudError, setCloudError] = useState('')
@@ -189,7 +191,7 @@ export default function ReceiptsView({ items, onReceipts, previews, onDismiss, o
         {onlyPending ? 'Show all receipts' : 'Show queued receipts'}
       </button>
     </div>}
-    <div className="receipt-filters form-row"><label>Business / industry type<select value={activity} onChange={e => setActivity(e.target.value)}><option value="">All business types</option>{BUSINESS_ACTIVITIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label><label>Search receipts<input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Vendor or filename"/></label></div>
+    <div className="receipt-filters form-row"><label>Business / industry type<select value={activity} onChange={e => setActivity(e.target.value)}><option value="">All business types</option>{choices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label><label>Search receipts<input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Vendor or filename"/></label></div>
     {can('RECEIPTS_CREATE') && <DropZone multiple icon="🧾" title="Scan or drop receipts here" subtitle="Upload up to 20 receipts, review OCR, then confirm" onFilesSelected={onFiles}/>}
     {discardMessage && <p role="status">{discardMessage}</p>}
     {can('RECEIPTS_CREATE') && previews.length > 0 && <section className="receipt-previews panel"><div className="receipt-previews-header"><h3>Pending review ({previews.length})</h3><div className="receipt-preview-actions">{previews.some(preview => ['completed', 'failed'].includes(preview.status)) && <button type="button" className="button secondary" disabled={reextracting || batchDeleting} onClick={async event => { event.stopPropagation(); setReextracting(true); await onReextractAll?.(previews.filter(preview => ['completed', 'failed'].includes(preview.status))); setReextracting(false) }}>{reextracting ? 'Re-extracting...' : 'Re-extract all ready'}</button>}{selectedPreviews.length > 0 && <button type="button" className="button danger-button" disabled={batchDeleting || reextracting} onClick={(event) => { event.stopPropagation(); discardSelected(previews) }}>{batchDeleting ? 'Deleting...' : `Delete selected (${selectedPreviews.length})`}</button>}</div></div><p>Queued receipts stay here until you confirm or delete them. Blocked files are kept only in this tab until you reload. Select Review, then Confirm &amp; upload to include a receipt in financial reports.</p>{previews.map(preview => <div className={`background-job ${preview.status} ${preview.status === 'deleting' ? 'status-deleting' : ''}`} key={preview.job_id}>{['completed', 'failed', 'queued'].includes(preview.status) ? <label className="preview-select" onClick={event => event.stopPropagation()}><input type="checkbox" checked={selectedPreviews.includes(preview.job_id)} disabled={batchDeleting} onClick={event => event.stopPropagation()} onChange={() => toggleSelected(preview)} aria-label={`Select ${preview.filename}`}/></label> : null}<div><strong>{preview.filename}</strong><ReceiptProgress job={preview}/>
@@ -212,6 +214,8 @@ export default function ReceiptsView({ items, onReceipts, previews, onDismiss, o
 }
 
 export function ReceiptDetails({ onReceipts, item, canEdit, Modal, onClose, onRefresh, reportCategories }) {
+  const { businessActivityLabel } = useBusinessTypes()
+  const [addingType, setAddingType] = useState(false)
   const [changes, setChanges] = useState({})
   const field = (name, initial) => ({
     name, value: changes[name] ?? initial ?? '',
@@ -253,7 +257,7 @@ export function ReceiptDetails({ onReceipts, item, canEdit, Modal, onClose, onRe
   }, [item.id, item.web_url, item.onedrive_pending, item.storage_provider])
   const save = async event => {
     event.preventDefault()
-    if (adjustment?.error || (foreign && cad.result.error)) return
+    if (addingType || adjustment?.error || (foreign && cad.result.error)) return
     setBusy(true); setError('')
     try {
       await waitForReview(draftPath)?.catch(() => {})
@@ -275,7 +279,7 @@ export function ReceiptDetails({ onReceipts, item, canEdit, Modal, onClose, onRe
     catch (e) { setError(e.message) }
     finally { setBusy(false) }
   }
-  return <Modal title="Receipt details" onClose={onClose}><div className="receipt-info"><h3>{item.vendor || item.filename || 'Manual entry'}</h3><dl>{item.source_currency && <div><dt>Original charge</dt><dd>{item.source_total} {item.source_currency}</dd></div>}{item.purchase_kind === 'invoice' && <div><dt>Invoice</dt><dd className="invoice-number">{item.invoice_number || 'No number'}</dd></div>}<div><dt>Business type</dt><dd>{businessActivityLabel(item.business_activity)}</dd></div><div><dt>Date</dt><dd>{date(item.incurred_at)}</dd></div><div><dt>Business subtotal</dt><dd>{item.business_subtotal == null ? 'Unknown' : money({ ...item, amount: item.business_subtotal })}</dd></div><div><dt>Business HST</dt><dd>{item.hst_amount == null ? 'Not recorded' : money({ ...item, amount: item.hst_amount })}</dd></div><div><dt>Business total</dt><dd>{item.amount == null ? 'Not recorded' : money(item)}</dd></div><div><dt>Transaction</dt><dd>{item.transaction_type === 'income' ? 'Income' : 'Expense'}</dd></div><div><dt>Category</dt><dd>{item.category_label || category(item.category)}</dd></div></dl>{!canEdit && item.memo && <section><h4>Memo</h4><p className="receipt-memo">{item.memo}</p></section>}{canEdit && <form className="form receipt-entry-form" onSubmit={save}><label>Business / industry type<select value={activity} onChange={e => setActivity(e.target.value)}>{BUSINESS_ACTIVITIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+  return <Modal title="Receipt details" onClose={onClose}><div className="receipt-info"><h3>{item.vendor || item.filename || 'Manual entry'}</h3><dl>{item.source_currency && <div><dt>Original charge</dt><dd>{item.source_total} {item.source_currency}</dd></div>}{item.purchase_kind === 'invoice' && <div><dt>Invoice</dt><dd className="invoice-number">{item.invoice_number || 'No number'}</dd></div>}<div><dt>Business type</dt><dd>{businessActivityLabel(item.business_activity)}</dd></div><div><dt>Date</dt><dd>{date(item.incurred_at)}</dd></div><div><dt>Business subtotal</dt><dd>{item.business_subtotal == null ? 'Unknown' : money({ ...item, amount: item.business_subtotal })}</dd></div><div><dt>Business HST</dt><dd>{item.hst_amount == null ? 'Not recorded' : money({ ...item, amount: item.hst_amount })}</dd></div><div><dt>Business total</dt><dd>{item.amount == null ? 'Not recorded' : money(item)}</dd></div><div><dt>Transaction</dt><dd>{item.transaction_type === 'income' ? 'Income' : 'Expense'}</dd></div><div><dt>Category</dt><dd>{item.category_label || category(item.category)}</dd></div></dl>{!canEdit && item.memo && <section><h4>Memo</h4><p className="receipt-memo">{item.memo}</p></section>}{canEdit && <form className="form receipt-entry-form" onSubmit={save}><BusinessTypeField value={activity} onChange={setActivity} disabled={busy} adding={addingType} setAdding={setAddingType}/>
       {reportCategories && <>
         <label>Vendor<input maxLength={160} {...field('vendor', item.vendor)}/></label>
         <div className="form-row">
@@ -323,7 +327,7 @@ export function ReceiptDetails({ onReceipts, item, canEdit, Modal, onClose, onRe
         <label>Original charge ({item.currency})<input required type="number" step="0.01" min="0.01" value={original} onChange={e => setOriginal(e.target.value)}/></label>
         <CadCharge state={cad}/>
       </>}
-      {error && <p role="alert">{error}</p>}<footer><button className="button" disabled={busy || !!adjustment?.error || !!(foreign && cad.result.error) || (editing && (!review.items.length || Number(totals(review).subtotal) < 0))}>{busy ? 'Saving…' : 'Save receipt details'}</button></footer></form>}
+      {error && <p role="alert">{error}</p>}<footer><button className="button" disabled={addingType || busy || !!adjustment?.error || !!(foreign && cad.result.error) || (editing && (!review.items.length || Number(totals(review).subtotal) < 0))}>{busy ? 'Saving…' : 'Save receipt details'}</button></footer></form>}
       {item.storage_provider === 'manual' ? <p>Manual entry without an attachment.</p> : <div className="receipt-info-preview">{preview && !previewError ? item.mime_type === 'application/pdf' ? <ReceiptViewer key={preview} url={preview} pdf/> : <img alt={item.filename} src={preview} onError={() => setPreviewError(true)}/> : (!item.web_url || item.onedrive_pending || item.storage_provider === 'onedrive') && <p>{previewError ? 'Preview unavailable. Open the original below.' : 'Loading preview…'}</p>}</div>}
       {!editing && item.line_items?.length > 0 && <section><h3>Reviewed items</h3>{item.line_items.map((line, index) => <p key={index} className={line.removed ? 'is-removed' : ''}>{line.removed ? 'Removed' : line.included ? 'Business' : 'Excluded'}: {line.description}: {money({ ...item, amount: line.amount })}</p>)}{item.receipt_total != null && <p>Original receipt total: {money({ ...item, amount: item.receipt_total })}</p>}</section>}{item.ocr_text && <details><summary>Extracted text</summary><pre>{item.ocr_text}</pre></details>}{item.storage_provider !== 'manual' && <a className="button secondary" href={item.web_url || `${API_URL}/receipts/${item.id}/file`} target="_blank" rel="noreferrer">Open original receipt</a>}</div></Modal>
 }

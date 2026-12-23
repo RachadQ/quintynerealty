@@ -5,6 +5,5 @@ export const BUSINESS_ACTIVITIES = [
   ['other', 'Other'],
 ]
 
-export const businessActivityLabel = value => BUSINESS_ACTIVITIES.find(([id]) => id === value)?.[1] || 'Other'
-
-export const normalizeBusinessActivity = value => BUSINESS_ACTIVITIES.some(([id]) => id === value) ? value : 'other'
+export const normalizeBusinessActivity = value =>
+  value?.startsWith('custom_') || BUSINESS_ACTIVITIES.some(([id]) => id === value) ? value : 'other'

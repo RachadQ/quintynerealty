@@ -3,7 +3,7 @@ import ReceiptItems, { receiptCurrencies } from './ReceiptItems'
 import { reviewReceipt, totals, itemPayload } from './receiptMath'
 import { CadConfirmation } from './CadCharge'
 import ReceiptsView from './ReceiptsView.jsx'
-import { BUSINESS_ACTIVITIES } from './businessActivities.js'
+import { BusinessTypes, BusinessTypeField, useBusinessTypes } from './BusinessTypes'
 import { validateSession } from './session.js'
 import { useCallback, useId, useEffect, useMemo, useRef, useState } from 'react'
 import { api, queueReceiptPreview } from './api.js'
@@ -293,6 +293,7 @@ export function DropZone({
 }
 
 function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob, vehicles = [] }) {
+  const [addingType, setAddingType] = useState(false)
   const restored = backgroundJob?.preview || {}
   const [form, setForm] = useState({
     document_type: type,
@@ -423,7 +424,7 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
 
   const submit = event => {
     event.preventDefault()
-    if (busy || previewing || !previewReady || invalidReview || !form.business_activity || !form.category) return
+    if (addingType || busy || previewing || !previewReady || invalidReview || !form.business_activity || !form.category) return
     if (foreign) setConfirmingCad(true)
     else saveReview()
   }
@@ -526,13 +527,8 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
       </label>}
     </>}
 
-    <label>Business / industry type (required)
-      <select required autoComplete="off" name="business_activity" value={form.business_activity}
-        onChange={e => setForm({ ...form, business_activity: e.target.value })}>
-        <option value="" disabled>Select a business / industry type</option>
-        {BUSINESS_ACTIVITIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-      </select>
-    </label>
+    <BusinessTypeField value={form.business_activity} disabled={busy} adding={addingType} setAdding={setAddingType}
+      onChange={value => setForm(current => ({ ...current, business_activity: value }))}/>
 
     <div className="form-row">
       <label>Date<input name="incurred_at" required type="date" value={form.incurred_at} onChange={e => setForm({ ...form, incurred_at: e.target.value })}/></label>
@@ -587,7 +583,7 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
 
     <footer>
       <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
-      <button className="button" disabled={busy || previewing || !previewReady || invalidReview}>
+      <button className="button" disabled={addingType || busy || previewing || !previewReady || invalidReview}>
         {busy ? 'Saving…' : previewing ? 'Reading…' : foreign ? 'Continue to confirmation' : hasUpload ? 'Confirm & upload receipt' : 'Save manual entry'}
       </button>
     </footer>
@@ -775,7 +771,7 @@ export default function App() {
   const navigation = NAV.filter(([id]) => id === 'overview' || can(viewPermissions[id] || 'RECEIPTS_READ'))
   const more = navigation.filter(([id]) => ['vending', 'users', 'roles', 'audit'].includes(id))
   const activeJobCount = receiptJobs.filter(job => ['queued', 'processing'].includes(job.status)).length
-  return <div className="shell">
+  return <BusinessTypes key={session.user.id} admin={session.user.is_super_admin}><div className="shell">
     <aside>
       <div className="brand"><img className="brand-logo small" src={companyLogo} alt="Quintyne Realty inc"/><div><strong>Quintyne Realty inc</strong><span>Administration</span></div></div>
       <nav>{navigation.map(([id, label, icon]) => <div className="nav-group" key={id}>{id === 'reports' ? reportMenu(false, label, icon) : <button className={view === id ? 'active' : ''} onClick={() => changeView(id)}><span>{icon}</span>{label}</button>}</div>)}</nav>
@@ -811,11 +807,12 @@ export default function App() {
     {modal?.type === 'user' && <Modal title={modal.user ? 'Edit user' : 'Add a user'} onClose={() => setModal(null)}><UserForm roles={roles} user={modal.user} onSave={saveUser} onClose={() => setModal(null)}/></Modal>}
     {modal?.type === 'role' && <Modal title={modal.role ? 'Edit role' : 'Create a role'} onClose={() => setModal(null)}><RoleForm role={modal.role} onSave={saveRole} onClose={() => setModal(null)}/></Modal>}
     {modal?.type === 'upload' && <Modal title={'Add receipt or invoice'} onClose={() => setModal(null)}><UploadForm type={modal.documentType === 'gas-receipt' ? 'receipt' : modal.documentType} vehicles={vehicles} backgroundJob={modal.backgroundJob} onJobQueued={queueReceiptJob} onBatch={startBackgroundReceipts} onSave={uploadDocument} onClose={() => setModal(null)}/></Modal>}
-  </div>
+  </div></BusinessTypes>
 }
 
 
 function Reports({ entries, setEntries, summary, year, setYear, receipts, activity, setActivity, canEdit, onSaved, error, retry }) {
+  const { choices } = useBusinessTypes()
   const reportYears = [...new Set([...(year === 'all' ? [] : [year]), new Date().getFullYear(), ...receipts
     .filter(item => item.document_type === 'receipt' && item.amount != null && item.incurred_at)
     .map(item => new Date(item.incurred_at).getUTCFullYear())
@@ -823,7 +820,7 @@ function Reports({ entries, setEntries, summary, year, setYear, receipts, activi
   const periods = (year === 'all' ? summary?.years : summary?.months)?.filter(m => m.income || m.expenses) || []
   const max = Math.max(1, ...periods.flatMap(m => [m.income, m.expenses]))
 
-  return <section><div className="section-head"><div><h2>Profit & loss</h2><p>Weekly, monthly, and yearly totals from uploaded transactions.</p></div><div className="report-filters"><label>Business / industry type<select name="report_business_activity" value={activity} onChange={e => setActivity(e.target.value)}><option value="">All business types</option>{BUSINESS_ACTIVITIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label><label>Year<select name="report_year" value={year} onChange={e => setYear(e.target.value === 'all' ? 'all' : Number(e.target.value))}><option value="all">All years</option>{reportYears.map(value => <option key={value} value={value}>{value}</option>)}</select></label></div></div>
+  return <section><div className="section-head"><div><h2>Profit & loss</h2><p>Weekly, monthly, and yearly totals from uploaded transactions.</p></div><div className="report-filters"><label>Business / industry type<select name="report_business_activity" value={activity} onChange={e => setActivity(e.target.value)}><option value="">All business types</option>{choices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label><label>Year<select name="report_year" value={year} onChange={e => setYear(e.target.value === 'all' ? 'all' : Number(e.target.value))}><option value="all">All years</option>{reportYears.map(value => <option key={value} value={value}>{value}</option>)}</select></label></div></div>
     <div className="report-switch" role="group" aria-label="Report views">
       <button type="button" aria-pressed={!entries} onClick={() => setEntries(false)}>Summary</button>
       <button type="button" aria-pressed={entries} onClick={() => setEntries(true)}>Entries</button>

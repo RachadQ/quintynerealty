@@ -39,8 +39,8 @@
 ## `src/businessActivities.js`
 
 - L1 `BUSINESS_ACTIVITIES`
-- L8 `businessActivityLabel`
-- L10 `normalizeBusinessActivity`
+- `BusinessTypes.jsx` provides useBusinessTypes, businessActivityLabel and BusinessTypeField for shared choices and admin creation.
+- `normalizeBusinessActivity` preserves registered custom IDs.
 
 ## `src/GasVehicles.jsx`
 

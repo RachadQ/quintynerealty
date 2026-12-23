@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
-import { businessActivityLabel } from './businessActivities'
+import { useBusinessTypes } from './BusinessTypes'
 import { ReceiptDetails } from './ReceiptsView'
 
 const cad = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' })
@@ -8,6 +8,7 @@ const amount = value => value == null ? 'Unknown' : cad.format(value)
 const emptyFilters = { search: '', from: '', to: '', category: '', type: '', min: '', max: '' }
 
 export default function ReportEntries({ year, activity, canEdit, Modal, categories, onSaved }) {
+  const { businessActivityLabel } = useBusinessTypes()
   const [rows, setRows] = useState(null)
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)

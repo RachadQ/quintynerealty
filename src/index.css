@@ -1506,3 +1506,8 @@ body:has(.receipt-reader[open]) { overflow: hidden }
 .receipt-previews .upload_failed .button{min-height:44px}
 .receipt-previews .upload_failed [role=alert]{font-size:13px;color:#922639}
 @media(max-width:700px){.receipt-previews .background-job.upload_failed{grid-template-columns:minmax(0,1fr)}}
+
+.business-type { min-width: 0; overflow-wrap: anywhere }
+.business-type .preview-actions { display: flex; flex-wrap: wrap; gap: 8px }
+.business-type .button { min-height: 44px; white-space: normal }
+.business-type select { width: 100%; text-overflow: ellipsis }
