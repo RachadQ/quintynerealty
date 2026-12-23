@@ -175,7 +175,7 @@ export default function ReceiptsView({ items, onReceipts, previews, onDismiss, o
   )
 
   return <section>
-    <div className="section-head"><div><h2>Business receipts</h2><p>Track receipts by business activity and expense category.</p></div>{can('RECEIPTS_CREATE') && <button className="button" onClick={onUpload}>+ Add receipt</button>}</div>
+    <div className="section-head"><div><h2>{can('RECEIPTS_READ_ALL') ? 'Business receipts' : 'My receipts'}</h2><p>{can('RECEIPTS_READ_ALL') ? 'Track receipts by business activity and expense category.' : 'Only receipts and invoices you entered appear here.'}</p></div>{can('RECEIPTS_CREATE') && <button className="button" onClick={onUpload}>+ Add receipt</button>}</div>
     {isAdmin && <div className="onedrive-status panel"><div><strong>OneDrive receipt storage</strong><p>{cloud?.configuration_error ? 'OneDrive configuration needs attention.' : cloud?.connected ? 'Connected. Receipts save to Quintyne Realty / year / category / month in OneDrive.' : cloud?.configured ? 'Ready to connect your Microsoft account.' : cloud ? 'Microsoft app credentials are not configured in the backend.' : 'Checking storage connection...'}</p>{(cloudError || cloud?.configuration_error) && <p role="alert">{cloudError || cloud.configuration_error}</p>}</div>{cloud?.connect_url && !cloud.connected && <a className="button secondary" href={cloud.connect_url}>Connect OneDrive</a>}</div>}
     {pending.length > 0 && <div className="onedrive-status panel">
       <div role="status">

@@ -115,7 +115,7 @@ Blank hst_override uses automatic HST. Zero is an explicit override.
 - L8 `money`
 - L9 `date`
 - L10 `category`
-- `ReceiptsView` paginates filtered saved receipts in groups of 10, independently of pending reviews.
+- `ReceiptsView` labels employee results My receipts and paginates filtered saved receipts in groups of 10, independently of pending reviews.
 - `ReceiptDetails` edits dates and subtotals for super admins, skips file requests for manual entries and is shared by receipts and report entries. Report edits include vendor, category, date, transaction type and non-itemized amounts.
 
 ## `src/session.js`
@@ -128,7 +128,7 @@ Product pricing calculator and saved product library. `src/vendingPricing.js` co
 
 ## `src/VendingMachines.jsx`
 
-- App navigation exposes vending with RECEIPTS_READ. canFrom allows Employee entry via RECEIPTS_CREATE and reserves saved changes for super admins.
+- App navigation requires RECEIPTS_READ_ALL for reports and exposes vending with RECEIPTS_READ. canFrom allows Employee entry via RECEIPTS_CREATE and reserves saved changes for super admins.
 
 - L8 `blank`
 - L9 `hasPoint`
