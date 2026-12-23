@@ -117,7 +117,7 @@ Blank hst_override uses automatic HST. Zero is an explicit override.
 - L9 `date`
 - L10 `category`
 - `ReceiptsView` labels employee results My receipts and paginates filtered saved receipts in groups of 10, independently of pending reviews.
-- `ReceiptDetails` edits dates and subtotals for super admins, skips file requests for manual entries and is shared by receipts and report entries. Report edits include vendor, category, date, transaction type and non-itemized amounts.
+- `ReceiptDetails` edits vendor names with autocomplete, dates and subtotals for super admins, skips file requests for manual entries and is shared by receipts and report entries. Report edits include category, date, transaction type and non-itemized amounts.
 
 ## `src/session.js`
 
