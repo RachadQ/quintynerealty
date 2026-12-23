@@ -155,16 +155,28 @@ export default function ReceiptsView({ items, onReceipts, previews, onDismiss, o
   const [query, setQuery] = useState('')
   const [company, setCompany] = useState('')
   const [transaction, setTransaction] = useState('')
+  const [receiptDate, setReceiptDate] = useState('')
+  const [receiptCategory, setReceiptCategory] = useState('')
+  const [subtotalFilter, setSubtotalFilter] = useState('')
+  const [hstFilter, setHstFilter] = useState('')
+  const [totalFilter, setTotalFilter] = useState('')
   const [reextracting, setReextracting] = useState(false)
   const [selected, setSelected] = useState(null)
   const currentReceipt = items.find(row => row.id === selected?.id)
   const companyChoices = [...new Set(items.map(item => normalizeCompany(item.vendor)).filter(Boolean))].sort((a, b) => a.localeCompare(b))
+  const categoryChoices = [...new Map(items.filter(item => item.category).map(item => [item.category, item.category_label || category(item.category)])).entries()].sort((a, b) => a[1].localeCompare(b[1]))
+  const matchesAmount = (value, filter) => !filter || (value != null && Math.round(Number(value) * 100) === Math.round(Number(filter) * 100))
   const shown = (onlyPending ? pending : items).filter(item => {
     const matchesActivity = !activity || normalizeBusinessActivity(item.business_activity) === activity
     const matchesCompany = !company || normalizeCompany(item.vendor) === company
     const matchesTransaction = !transaction || (item.transaction_type || 'expense') === transaction
+    const matchesDate = !receiptDate || String(item.incurred_at || '').slice(0, 10) === receiptDate
+    const matchesCategory = !receiptCategory || item.category === receiptCategory
+    const matchesAmounts = matchesAmount(item.business_subtotal, subtotalFilter) &&
+      matchesAmount(item.hst_amount, hstFilter) && matchesAmount(item.amount, totalFilter)
     const searchable = `${normalizeCompany(item.vendor)} ${item.filename || ''}`.toLowerCase()
-    return matchesActivity && matchesCompany && matchesTransaction && searchable.includes(query.toLowerCase())
+    return matchesActivity && matchesCompany && matchesTransaction && matchesDate && matchesCategory &&
+      matchesAmounts && searchable.includes(query.toLowerCase())
   })
   const [page, setPage] = useState(1)
   const listStart = useRef(null)
@@ -173,8 +185,20 @@ export default function ReceiptsView({ items, onReceipts, previews, onDismiss, o
   const offset = (currentPage - 1) * RECEIPTS_PER_PAGE
   const pageItems = shown.slice(offset, offset + RECEIPTS_PER_PAGE)
 
-  useEffect(() => { setPage(1) }, [activity, query, company, transaction, onlyPending])
+  useEffect(() => { setPage(1) }, [activity, query, company, transaction, receiptDate, receiptCategory, subtotalFilter, hstFilter, totalFilter, onlyPending])
   useEffect(() => { setPage(previous => Math.min(previous, pageCount)) }, [pageCount])
+
+  function clearFilters() {
+    setActivity('')
+    setQuery('')
+    setCompany('')
+    setTransaction('')
+    setReceiptDate('')
+    setReceiptCategory('')
+    setSubtotalFilter('')
+    setHstFilter('')
+    setTotalFilter('')
+  }
 
   function changePage(next) {
     setPage(next)
@@ -201,7 +225,7 @@ export default function ReceiptsView({ items, onReceipts, previews, onDismiss, o
           : syncing ? 'Uploading saved receipts...' : 'Saved in the app and waiting to upload.'}</p>
       </div>
       <button type="button" className="button secondary" aria-pressed={onlyPending}
-        onClick={() => { setOnlyPending(!onlyPending); setActivity(''); setCompany(''); setTransaction(''); setQuery('') }}>
+        onClick={() => { setOnlyPending(!onlyPending); clearFilters() }}>
         {onlyPending ? 'Show all receipts' : 'Show queued receipts'}
       </button>
     </div>}
@@ -224,16 +248,25 @@ export default function ReceiptsView({ items, onReceipts, previews, onDismiss, o
           aria-label={`Delete preview for ${preview.filename}`} onClick={() => discard(preview)}>{discarding === preview.job_id ? 'Deleting...' : 'Delete'}</button>}
       </div>}</div>)}</section>}
     <div className="saved-receipts">
-      <div className="saved-receipts-header"><div><h3>Saved receipts</h3><p>{shown.length} result{shown.length === 1 ? '' : 's'}</p></div></div>
-      <div className="receipt-filters">
-        <label>Company<select value={company} onChange={e => setCompany(e.target.value)}><option value="">All companies</option>{companyChoices.map(name => <option key={name} value={name}>{name}</option>)}</select></label>
-        <label>Transaction<select value={transaction} onChange={e => setTransaction(e.target.value)}><option value="">All transactions</option><option value="expense">Expense</option><option value="income">Income</option></select></label>
-        <label>Business / industry type<select value={activity} onChange={e => setActivity(e.target.value)}><option value="">All business types</option>{choices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
-        <label>Search receipts<input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Company or filename"/></label>
-      </div>
+      <div className="saved-receipts-header"><div><h3>Saved receipts</h3><p>{shown.length} result{shown.length === 1 ? '' : 's'}</p></div><button type="button" className="button secondary" onClick={clearFilters}>Clear filters</button></div>
     </div>
     {pagination && <div className="receipt-page-start" ref={listStart} tabIndex={-1} aria-live="polite">{pagination}</div>}
-    {pageItems.length > 0 && <div className="receipt-table-wrap" role="region" aria-label="Saved receipts"><table className="receipt-table"><thead><tr><th scope="col">Company</th><th scope="col">Date</th><th scope="col">Business type</th><th scope="col">Category</th><th scope="col">Transaction</th><th scope="col" className="receipt-money">Subtotal</th><th scope="col" className="receipt-money">HST</th><th scope="col" className="receipt-money">Total</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead><tbody>{pageItems.map(item => <tr key={item.id}><td data-label="Company"><button type="button" className="receipt-company-button" onClick={() => setSelected(item)}>{normalizeCompany(item.vendor) || item.filename || 'Manual entry'}</button></td><td data-label="Date">{date(item.incurred_at)}</td><td data-label="Business type">{businessActivityLabel(item.business_activity)}</td><td data-label="Category">{item.category_label || category(item.category) || 'Not recorded'}</td><td data-label="Transaction"><span className={`receipt-transaction ${item.transaction_type === 'income' ? 'income' : 'expense'}`}>{item.transaction_type === 'income' ? 'Income' : 'Expense'}</span></td><td data-label="Subtotal" className="receipt-money">{item.business_subtotal == null ? 'Not recorded' : money({ ...item, amount: item.business_subtotal })}</td><td data-label="HST" className="receipt-money">{item.hst_amount == null ? 'Not recorded' : money({ ...item, amount: item.hst_amount })}</td><td data-label="Total" className="receipt-money receipt-total">{item.amount == null ? 'Not recorded' : money(item)}</td><td className="receipt-actions"><button type="button" className="button secondary receipt-view-button" onClick={() => setSelected(item)}>View</button>{can('RECEIPTS_DELETE') && <button type="button" className="receipt-delete-button" onClick={() => onDelete(item)} aria-label={`Delete ${normalizeCompany(item.vendor) || item.filename || 'Manual entry'}`}>Delete</button>}</td></tr>)}</tbody></table></div>}
+    {items.length > 0 && <div className="receipt-table-wrap" role="region" aria-label="Saved receipts"><table className="receipt-table">
+      <thead>
+        <tr><th scope="col">Company</th><th scope="col">Date</th><th scope="col">Business type</th><th scope="col">Category</th><th scope="col">Transaction</th><th scope="col" className="receipt-money">Subtotal</th><th scope="col" className="receipt-money">HST</th><th scope="col" className="receipt-money">Total</th><th scope="col"><span className="sr-only">Actions</span></th></tr>
+        <tr className="receipt-filter-row">
+          <th data-filter-label="Company"><select aria-label="Filter by company" value={company} onChange={e => setCompany(e.target.value)}><option value="">All companies</option>{companyChoices.map(name => <option key={name} value={name}>{name}</option>)}</select><input type="search" aria-label="Search company or filename" value={query} onChange={e => setQuery(e.target.value)} placeholder="Name or file"/></th>
+          <th data-filter-label="Date"><input type="date" aria-label="Filter by date" value={receiptDate} onChange={e => setReceiptDate(e.target.value)}/></th>
+          <th data-filter-label="Business type"><select aria-label="Filter by business type" value={activity} onChange={e => setActivity(e.target.value)}><option value="">All types</option>{choices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></th>
+          <th data-filter-label="Category"><select aria-label="Filter by category" value={receiptCategory} onChange={e => setReceiptCategory(e.target.value)}><option value="">All categories</option>{categoryChoices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></th>
+          <th data-filter-label="Transaction"><select aria-label="Filter by transaction" value={transaction} onChange={e => setTransaction(e.target.value)}><option value="">All types</option><option value="expense">Expense</option><option value="income">Income</option></select></th>
+          <th data-filter-label="Subtotal"><input type="number" step="0.01" inputMode="decimal" aria-label="Filter by exact subtotal in CAD" value={subtotalFilter} onChange={e => setSubtotalFilter(e.target.value)} placeholder="Exact CAD"/></th>
+          <th data-filter-label="HST"><input type="number" step="0.01" inputMode="decimal" aria-label="Filter by exact HST in CAD" value={hstFilter} onChange={e => setHstFilter(e.target.value)} placeholder="Exact CAD"/></th>
+          <th data-filter-label="Total"><input type="number" step="0.01" inputMode="decimal" aria-label="Filter by exact total in CAD" value={totalFilter} onChange={e => setTotalFilter(e.target.value)} placeholder="Exact CAD"/></th>
+          <th data-filter-label="Actions" aria-hidden="true"/>
+        </tr>
+      </thead>
+      <tbody>{pageItems.map(item => <tr key={item.id}><td data-label="Company"><button type="button" className="receipt-company-button" onClick={() => setSelected(item)}>{normalizeCompany(item.vendor) || item.filename || 'Manual entry'}</button></td><td data-label="Date">{date(item.incurred_at)}</td><td data-label="Business type">{businessActivityLabel(item.business_activity)}</td><td data-label="Category">{item.category_label || category(item.category) || 'Not recorded'}</td><td data-label="Transaction"><span className={`receipt-transaction ${item.transaction_type === 'income' ? 'income' : 'expense'}`}>{item.transaction_type === 'income' ? 'Income' : 'Expense'}</span></td><td data-label="Subtotal" className="receipt-money">{item.business_subtotal == null ? 'Not recorded' : money({ ...item, amount: item.business_subtotal })}</td><td data-label="HST" className="receipt-money">{item.hst_amount == null ? 'Not recorded' : money({ ...item, amount: item.hst_amount })}</td><td data-label="Total" className="receipt-money receipt-total">{item.amount == null ? 'Not recorded' : money(item)}</td><td className="receipt-actions"><button type="button" className="button secondary receipt-view-button" onClick={() => setSelected(item)}>View</button>{can('RECEIPTS_DELETE') && <button type="button" className="receipt-delete-button" onClick={() => onDelete(item)} aria-label={`Delete ${normalizeCompany(item.vendor) || item.filename || 'Manual entry'}`}>Delete</button>}</td></tr>)}</tbody></table></div>}
     {pagination}
     {!shown.length && <div className="empty"><p>{items.length ? 'No receipts match these filters.' : 'Add your first business receipt.'}</p></div>}
     {currentReceipt && <ReceiptDetails onReceipts={onReceipts} key={currentReceipt.id} item={currentReceipt} canEdit={can('RECEIPTS_UPDATE')} reportCategories={reportCategories} Modal={Modal} onClose={() => setSelected(null)} onRefresh={onRefresh}/>}
