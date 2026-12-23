@@ -1464,3 +1464,7 @@ body:has(.receipt-reader[open]) { overflow: hidden }
 .receipt-pagination{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px;margin-top:16px;font-size:13px}
 .receipt-pagination .button{min-width:80px;min-height:44px;padding:10px}
 .receipt-pagination .button:disabled{cursor:default}
+
+.receipt-entry-form input:not([type=checkbox]),.receipt-entry-form select,.receipt-entry-form button{min-height:44px}
+.receipt-entry-form button{min-width:44px}
+.form.receipt-entry-form input:not([type=checkbox]),.form.receipt-entry-form select,.form.receipt-entry-form textarea{font-size:16px}

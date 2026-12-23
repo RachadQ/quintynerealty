@@ -316,7 +316,7 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
   const [previewing, setPreviewing] = useState(['queued', 'processing'].includes(backgroundJob?.status))
   const [batchErrors, setBatchErrors] = useState([])
   const [ocrMessage, setOcrMessage] = useState(backgroundJob?.status === 'completed' ? 'OCR is ready. Review the fields before confirming.' : backgroundJob?.error || '')
-  const [previewReady, setPreviewReady] = useState(['completed', 'failed'].includes(backgroundJob?.status))
+  const [previewReady, setPreviewReady] = useState(!backgroundJob || ['completed', 'failed'].includes(backgroundJob.status))
   const [detectedFields, setDetectedFields] = useState({})
   const [scan, setScan] = useState(restored)
   const [previewId, setPreviewId] = useState(backgroundJob?.job_id)
@@ -337,6 +337,8 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
   const selectFiles = async (selectedList) => {
     if (!selectedList || selectedList.length === 0) return
     const filesArray = Array.from(selectedList)
+    if (!hasUpload && (form.amount !== '' || form.hst_amount !== '' || itemized || form.vendor || form.memo || form.invoice_number || form.category || form.business_activity)
+      && !confirm('Scanning a file will replace the details you entered. Continue?')) return
     const primaryFile = filesArray[0]
     const remainingFiles = filesArray.slice(1)
 
@@ -448,6 +450,7 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
     for (const [key, value] of Object.entries(reviewed)) {
       if (value != null) data.set(key, key === 'line_items' ? JSON.stringify(value) : value)
     }
+    if (!hasUpload) data.set('manual_entry', 'true')
     if (file && !previewId) data.append('file', file)
     try {
       await onSave(data, previewId)
@@ -461,12 +464,12 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
   const uploadMime = file?.type || backgroundJob?.mime_type || ''
   const uploadName = file?.name || backgroundJob?.filename
 
-  return <form className="form" onSubmit={submit}>
+  return <form className="form receipt-entry-form" onSubmit={submit}>
     <DropZone
       multiple
       currentFileName={uploadName}
-      title={'Drop receipt images or PDFs here'}
-      subtitle={'Supports multiple receipts, camera photos & PDF · OCR runs automatically'}
+      title={hasUpload ? 'Drop receipt images or PDFs here' : 'Attach a receipt or invoice (optional)'}
+      subtitle={'Choose photos or PDFs for automatic scanning, or enter the details below.'}
       icon={'🧾'}
       allowCamera={true}
       onFilesSelected={selectFiles}
@@ -504,14 +507,14 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
     )}
 
     {type === 'receipt' && previewReady && !previewing && <>
-      <small>Detected currency: {scan.suggested_currency || 'Not detected'}</small>
+      {hasUpload && <small>Detected currency: {scan.suggested_currency || 'Not detected'}</small>}
       {!itemized && <label>Currency
         <select name="currency" value={form.currency} onChange={e => changeCurrency(e.target.value)}>
           {receiptCurrencies.map(code => <option key={code}>{code}</option>)}
         </select>
       </label>}
-      {(!itemized || (foreign && !(Number(scan.suggested_amount) > 0))) && <label>Original total ({form.currency})
-        <input name="amount" required={foreign} min={foreign ? '0.01' : '0'} step="0.01" type="number" inputMode="decimal"
+      {(!hasUpload || !itemized || (foreign && !(Number(scan.suggested_amount) > 0))) && <label>Original total ({form.currency})
+        <input name="amount" required={foreign || (!hasUpload && !itemized)} min={foreign ? '0.01' : '0'} step="0.01" type="number" inputMode="decimal"
           value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })}/>
       </label>}
       <ReceiptItems key={previewId} review={review} onChange={setSelection} currency={form.currency}
@@ -586,8 +589,8 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
 
     <footer>
       <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
-      <button className="button" disabled={busy || previewing || !hasUpload || !previewReady || invalidReview}>
-        {busy ? 'Uploading…' : previewing ? 'Reading…' : foreign ? 'Continue to confirmation' : 'Confirm & upload receipt'}
+      <button className="button" disabled={busy || previewing || !previewReady || invalidReview}>
+        {busy ? 'Saving…' : previewing ? 'Reading…' : foreign ? 'Continue to confirmation' : hasUpload ? 'Confirm & upload receipt' : 'Save manual entry'}
       </button>
     </footer>
   </form>
@@ -710,8 +713,8 @@ export default function App() {
     if (failures.length) flash(`${failures.length} receipt${failures.length > 1 ? 's' : ''} could not be queued. ${failures[0]}`, 'error')
     return failures
   }
-  const uploadDocument = async (form, previewJobId) => { try { await api(previewJobId ? `/receipts/from-preview/${previewJobId}` : '/receipts', { method: 'POST', body: form }); if (previewJobId) setReceiptJobs(current => current.filter(job => job.job_id !== previewJobId)); setModal(null); flash('Upload saved with the reviewed OCR details.'); await load(true) } catch (e) { flash(e.message, 'error') } }
-  const removeReceipt = async (item) => { if (!confirm(`Delete ${item.filename}?`)) return; try { await api(`/receipts/${item.id}`, { method: 'DELETE' }); flash('Document deleted.'); await load() } catch (e) { flash(e.message, 'error') } }
+  const uploadDocument = async (form, previewJobId) => { try { await api(previewJobId ? `/receipts/from-preview/${previewJobId}` : '/receipts', { method: 'POST', body: form }); if (previewJobId) setReceiptJobs(current => current.filter(job => job.job_id !== previewJobId)); setModal(null); flash(form.has('manual_entry') ? 'Manual entry saved.' : 'Upload saved with the reviewed OCR details.'); await load(true) } catch (e) { flash(e.message, 'error') } }
+  const removeReceipt = async (item) => { if (!confirm(`Delete ${item.filename || item.vendor || 'this manual entry'}?`)) return; try { await api(`/receipts/${item.id}`, { method: 'DELETE' }); flash('Document deleted.'); await load() } catch (e) { flash(e.message, 'error') } }
   const removeUser = async (user) => { if (!confirm(`Delete ${user.full_name}? This action disables their access.`)) return; try { await api(`/configuration/users/${user.id}`, { method: 'DELETE' }); flash('User deleted.'); await load() } catch (e) { flash(e.message, 'error') } }
   const logout = async () => { try { await api('/auth/logout', { method: 'POST' }) } finally { setReceiptJobs([]); setSession(null) } }
 
@@ -774,7 +777,7 @@ export default function App() {
     </nav>
     {modal?.type === 'user' && <Modal title={modal.user ? 'Edit user' : 'Add a user'} onClose={() => setModal(null)}><UserForm roles={roles} user={modal.user} onSave={saveUser} onClose={() => setModal(null)}/></Modal>}
     {modal?.type === 'role' && <Modal title={modal.role ? 'Edit role' : 'Create a role'} onClose={() => setModal(null)}><RoleForm role={modal.role} onSave={saveRole} onClose={() => setModal(null)}/></Modal>}
-    {modal?.type === 'upload' && <Modal title={'Upload receipt'} onClose={() => setModal(null)}><UploadForm type={modal.documentType === 'gas-receipt' ? 'receipt' : modal.documentType} vehicles={vehicles} backgroundJob={modal.backgroundJob} onJobQueued={queueReceiptJob} onBatch={startBackgroundReceipts} onSave={uploadDocument} onClose={() => setModal(null)}/></Modal>}
+    {modal?.type === 'upload' && <Modal title={'Add receipt or invoice'} onClose={() => setModal(null)}><UploadForm type={modal.documentType === 'gas-receipt' ? 'receipt' : modal.documentType} vehicles={vehicles} backgroundJob={modal.backgroundJob} onJobQueued={queueReceiptJob} onBatch={startBackgroundReceipts} onSave={uploadDocument} onClose={() => setModal(null)}/></Modal>}
   </div>
 }
 

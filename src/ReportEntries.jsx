@@ -104,7 +104,7 @@ export default function ReportEntries({ year, activity, canEdit, Modal, categori
     {!shown.length && !invalidDates && !invalidAmounts && <p>{query ? 'No entries match your search.' : 'No saved entries for these filters.'}</p>}
     {shown.map(item => <button key={item.id} type="button" className="report-entry" onClick={() => setSelected(item.id)}>
       <span>
-        <strong>{item.vendor || item.filename || 'Unknown vendor'}</strong>
+        <strong>{item.vendor || item.filename || (item.storage_provider === 'manual' ? 'Manual entry' : 'Unknown vendor')}</strong>
         <span>{item.incurred_at?.slice(0, 10) || 'No date'}{item.invoice_number && ' · Invoice ' + item.invoice_number}</span>
         <span>{businessActivityLabel(item.business_activity)} · {choices.get(item.category) || 'Uncategorized'}</span>
         {item.memo && <span className="report-entry-memo">Memo: {item.memo}</span>}

@@ -24,7 +24,7 @@
 - L164 `CATEGORIES`
 - L169 `DropZone`
 - `startBackgroundReceipts` returns per-file errors for the upload dialog. `queueReceiptJob` updates Pending Reviews without replacing the active file.
-- `UploadForm` uses ReceiptItems for fresh and pending uploads. CadConfirmation collects the posted CAD total. For itemized purchases cadPurchase uses the reviewed HST, rate and selected items. It shows the detected currency separately from corrections and submits reviewed items on confirmation.
+- `UploadForm` uses ReceiptItems for manual entries, fresh uploads and pending reviews. CadConfirmation collects the posted CAD total. For itemized purchases cadPurchase uses the reviewed HST, rate and selected items. It shows the detected currency separately from corrections and submits reviewed items on confirmation.
 - L544 `App`
 - `App` synchronizes the collapsible `reportMenu` with the report switch. `Reports` shares year and business filters across Summary and Entries.
 
@@ -116,7 +116,7 @@ Blank hst_override uses automatic HST. Zero is an explicit override.
 - L9 `date`
 - L10 `category`
 - `ReceiptsView` paginates filtered saved receipts in groups of 10, independently of pending reviews.
-- `ReceiptDetails` is shared by receipts and report entries. Report edits include vendor, category, date, transaction type and non-itemized amounts.
+- `ReceiptDetails` skips file requests for manual entries and is shared by receipts and report entries. Report edits include vendor, category, date, transaction type and non-itemized amounts.
 
 ## `src/session.js`
 

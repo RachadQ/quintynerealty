@@ -73,7 +73,7 @@ export function CadConfirmation({ review, original, currency, detectedHst, busy,
       {charge && <p role="status">{result.error || `Business total ${result.amount.toFixed(2)} CAD including ${result.hst_amount.toFixed(2)} CAD HST`}</p>}
       <footer>
         <button type="button" className="button secondary" disabled={busy} onClick={onCancel}>Back</button>
-        <button className="button" disabled={busy || !!result.error}>{busy ? 'Uploading...' : 'Confirm & upload'}</button>
+        <button className="button" disabled={busy || !!result.error}>{busy ? 'Saving...' : 'Confirm & save'}</button>
       </footer>
     </form>
   </dialog>, document.body)
