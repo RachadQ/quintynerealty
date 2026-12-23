@@ -201,6 +201,12 @@ export default function ReceiptsView({ items, onReceipts, previews, onDismiss, o
         <button className="button secondary" onClick={() => onDismiss(preview.job_id)}>Dismiss</button>
       </div> : <div className="upload-retry">
         <button type="button" className="button secondary review-preview" aria-label={`Review ${preview.filename}`} disabled={discarding === preview.job_id || !['completed', 'failed'].includes(preview.status)} onClick={() => onReview(preview)}>Review</button>
+        {preview.status === 'failed' && <button type="button" className="button secondary"
+          disabled={reextracting || batchDeleting || !!discarding}
+          aria-label={`Re-extract ${preview.filename}`} onClick={async () => {
+            setReextracting(true)
+            try { await onReextractAll([preview]) } finally { setReextracting(false) }
+          }}>Re-extract</button>}
         {['completed', 'failed', 'queued'].includes(preview.status) && <button type="button"
           className="button secondary discard-preview" disabled={!!discarding}
           aria-label={`Delete preview for ${preview.filename}`} onClick={() => discard(preview)}>{discarding === preview.job_id ? 'Deleting...' : 'Delete'}</button>}

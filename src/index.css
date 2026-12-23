@@ -1585,3 +1585,12 @@ body:has(.receipt-reader[open]) { overflow: hidden }
 }
 .vendor-field [role=option] + [role=option] { border-top: 1px solid var(--line) }
 .vendor-field [role=option]:is(:hover, [aria-selected=true]) { color: #4439a8; background: #efedff }
+
+.ocr-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px }
+.ocr-actions .ocr-state { flex: 1 1 210px; min-width: 0; margin: 0; font-size: 13px; overflow-wrap: anywhere }
+.ocr-actions [role=alert] { background: #fff2f2; color: #922639 }
+.ocr-actions [role=alert] i { background: currentColor }
+.ocr-actions .button, .receipt-previews .failed .button { min-height: 44px }
+@media (max-width: 700px) {
+  .ocr-actions .button { flex: 1 0 100% }
+}

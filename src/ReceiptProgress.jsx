@@ -29,6 +29,7 @@ export function ReceiptProgress({ job }) {
     const timer = setInterval(tick, 1000)
     return () => clearInterval(timer)
   }, [job.job_id, job.status, job.elapsed_seconds])
+  if (job.status === 'completed' && job.retry_error) return <span role="alert">{job.retry_error}</span>
   if (job.status === 'completed') return <span role="status">Ready for review</span>
   if (job.status === 'failed' || job.status === 'upload_failed') return <span role="alert">{job.error || 'Enter details manually'}</span>
   const stage = job.stage || job.status
