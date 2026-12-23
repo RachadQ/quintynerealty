@@ -45,7 +45,7 @@
 ## `src/GasVehicles.jsx`
 
 - L7 `vehicleCatalogCache`
-- L9 `GasVehicles`
+- `GasVehicles` separates vehicle and trip entry from admin-only default, insurance, bookmark and sync changes.
 
 ## `src/TripHistory.jsx`
 
@@ -128,7 +128,7 @@ Product pricing calculator and saved product library. `src/vendingPricing.js` co
 
 ## `src/VendingMachines.jsx`
 
-- App navigation exposes vending with RECEIPTS_READ. canFrom reserves write actions for super admins. Employee uses the shared business read permission.
+- App navigation exposes vending with RECEIPTS_READ. canFrom allows Employee entry via RECEIPTS_CREATE and reserves saved changes for super admins.
 
 - L8 `blank`
 - L9 `hasPoint`
