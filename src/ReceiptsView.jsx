@@ -3,7 +3,7 @@ import CadCharge, { useCadCharge } from './CadCharge'
 import { LoadingIndicator, ReceiptProgress } from './ReceiptProgress.jsx'
 import ReceiptItems, { waitForReview } from './ReceiptItems'
 import { reviewReceipt, totals, itemPayload } from './receiptMath'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { API_URL, api } from './api.js'
 import { BUSINESS_ACTIVITIES, businessActivityLabel, normalizeBusinessActivity } from './businessActivities.js'
 
@@ -81,6 +81,8 @@ export function usePreviewDeletion(onDismiss, onDeleteStarted, onDeleteFailed) {
   return { discard, discarding, discardMessage, selectedPreviews, toggleSelected, discardSelected, batchDeleting }
 }
 
+const RECEIPTS_PER_PAGE = 10
+
 export default function ReceiptsView({ items, onReceipts, previews, onDismiss, onDeleteStarted, onDeleteFailed, onReextractAll, can, isAdmin, DropZone, Modal, onUpload, onFiles, onReview, onDelete, onRefresh }) {
   const { discard, discarding, discardMessage, selectedPreviews, toggleSelected, discardSelected, batchDeleting } = usePreviewDeletion(onDismiss, onDeleteStarted, onDeleteFailed)
   const [cloud, setCloud] = useState(null)
@@ -148,6 +150,30 @@ export default function ReceiptsView({ items, onReceipts, previews, onDismiss, o
   const [selected, setSelected] = useState(null)
   const currentReceipt = items.find(row => row.id === selected?.id)
   const shown = (onlyPending ? pending : items).filter(item => (!activity || normalizeBusinessActivity(item.business_activity) === activity) && `${item.vendor || ''} ${item.filename || ''}`.toLowerCase().includes(query.toLowerCase()))
+  const [page, setPage] = useState(1)
+  const listStart = useRef(null)
+  const pageCount = Math.max(1, Math.ceil(shown.length / RECEIPTS_PER_PAGE))
+  const currentPage = Math.min(page, pageCount)
+  const offset = (currentPage - 1) * RECEIPTS_PER_PAGE
+  const pageItems = shown.slice(offset, offset + RECEIPTS_PER_PAGE)
+
+  useEffect(() => { setPage(1) }, [activity, query, onlyPending])
+  useEffect(() => { setPage(previous => Math.min(previous, pageCount)) }, [pageCount])
+
+  function changePage(next) {
+    setPage(next)
+    listStart.current.focus({ preventScroll: true })
+    listStart.current.scrollIntoView({ block: 'start' })
+  }
+
+  const pagination = pageCount > 1 && (
+    <div className="receipt-pagination" role="group" aria-label="Receipt pages">
+      <button className="button secondary" disabled={currentPage === 1} onClick={() => changePage(currentPage - 1)}>Previous</button>
+      <span>Page {currentPage} of {pageCount}</span>
+      <button className="button secondary" disabled={currentPage === pageCount} onClick={() => changePage(currentPage + 1)}>Next</button>
+    </div>
+  )
+
   return <section>
     <div className="section-head"><div><h2>Business receipts</h2><p>Track receipts by business activity and expense category.</p></div>{can('RECEIPTS_CREATE') && <button className="button" onClick={onUpload}>+ Add receipt</button>}</div>
     {isAdmin && <div className="onedrive-status panel"><div><strong>OneDrive receipt storage</strong><p>{cloud?.configuration_error ? 'OneDrive configuration needs attention.' : cloud?.connected ? 'Connected. Receipts save to Quintyne Realty / year / category / month in OneDrive.' : cloud?.configured ? 'Ready to connect your Microsoft account.' : cloud ? 'Microsoft app credentials are not configured in the backend.' : 'Checking storage connection...'}</p>{(cloudError || cloud?.configuration_error) && <p role="alert">{cloudError || cloud.configuration_error}</p>}</div>{cloud?.connect_url && !cloud.connected && <a className="button secondary" href={cloud.connect_url}>Connect OneDrive</a>}</div>}
@@ -176,7 +202,9 @@ export default function ReceiptsView({ items, onReceipts, previews, onDismiss, o
           className="button secondary discard-preview" disabled={!!discarding}
           aria-label={`Delete preview for ${preview.filename}`} onClick={() => discard(preview)}>{discarding === preview.job_id ? 'Deleting...' : 'Delete'}</button>}
       </div>}</div>)}</section>}
-    <div className="document-grid">{shown.map(item => <article className="document-card" key={item.id}><button className="doc-main receipt-details-trigger" onClick={() => setSelected(item)}><h3>{item.vendor || item.filename}</h3><p>{businessActivityLabel(item.business_activity)}</p><div className="doc-meta"><span>{date(item.incurred_at)}</span><span>{item.transaction_type === 'income' ? 'Income' : 'Expense'}</span><span>{item.category_label || category(item.category)}</span>{item.business_subtotal != null && item.hst_amount != null && <span>Business subtotal: {money({ ...item, amount: item.business_subtotal })}</span>}<span>HST: {item.hst_amount == null ? 'Not recorded' : money({ ...item, amount: item.hst_amount })}</span>{item.amount != null && <strong>Business total: {money(item)}</strong>}</div>{item.onedrive_pending && <span className="receipt-view-hint">{item.sync_lease && new Date(item.sync_after) > new Date() ? <><LoadingIndicator/>Uploading to OneDrive</> : item.sync_failed ? 'Waiting to retry OneDrive' : 'Queued for OneDrive'}</span>}<span className="receipt-view-hint">View receipt</span></button>{can('RECEIPTS_DELETE') && <button className="delete-file" onClick={() => onDelete(item)} aria-label={`Delete ${item.vendor || item.filename}`}>×</button>}</article>)}</div>
+    {pagination && <div className="receipt-page-start" ref={listStart} tabIndex={-1} aria-live="polite">{pagination}</div>}
+    <div className="document-grid">{pageItems.map(item => <article className="document-card" key={item.id}><button className="doc-main receipt-details-trigger" onClick={() => setSelected(item)}><h3>{item.vendor || item.filename}</h3><p>{businessActivityLabel(item.business_activity)}</p><div className="doc-meta"><span>{date(item.incurred_at)}</span><span>{item.transaction_type === 'income' ? 'Income' : 'Expense'}</span><span>{item.category_label || category(item.category)}</span>{item.business_subtotal != null && item.hst_amount != null && <span>Business subtotal: {money({ ...item, amount: item.business_subtotal })}</span>}<span>HST: {item.hst_amount == null ? 'Not recorded' : money({ ...item, amount: item.hst_amount })}</span>{item.amount != null && <strong>Business total: {money(item)}</strong>}</div>{item.onedrive_pending && <span className="receipt-view-hint">{item.sync_lease && new Date(item.sync_after) > new Date() ? <><LoadingIndicator/>Uploading to OneDrive</> : item.sync_failed ? 'Waiting to retry OneDrive' : 'Queued for OneDrive'}</span>}<span className="receipt-view-hint">View receipt</span></button>{can('RECEIPTS_DELETE') && <button className="delete-file" onClick={() => onDelete(item)} aria-label={`Delete ${item.vendor || item.filename}`}>×</button>}</article>)}</div>
+    {pagination}
     {!shown.length && <div className="empty"><p>{items.length ? 'No receipts match these filters.' : 'Add your first business receipt.'}</p></div>}
     {currentReceipt && <ReceiptDetails onReceipts={onReceipts} key={currentReceipt.id} item={currentReceipt} canEdit={can('RECEIPTS_UPDATE')} Modal={Modal} onClose={() => setSelected(null)} onRefresh={onRefresh}/>}
     {can('RECEIPTS_CREATE') && <button className="mobile-fab" onClick={onUpload}><span>＋</span>Add receipt</button>}
