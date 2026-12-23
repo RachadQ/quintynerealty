@@ -1468,3 +1468,12 @@ body:has(.receipt-reader[open]) { overflow: hidden }
 .receipt-entry-form input:not([type=checkbox]),.receipt-entry-form select,.receipt-entry-form button{min-height:44px}
 .receipt-entry-form button{min-width:44px}
 .form.receipt-entry-form input:not([type=checkbox]),.form.receipt-entry-form select,.form.receipt-entry-form textarea{font-size:16px}
+
+.document-card:has(.receipt-details-trigger){display:flex;min-width:0}
+.document-card:has(.receipt-details-trigger):has(.delete-file){padding-right:62px}
+.receipt-details-trigger h3,.receipt-info h3,.role-card,.permission-grid .check{overflow-wrap:anywhere}
+.document-card:has(.receipt-details-trigger) .delete-file{width:44px;height:44px}
+.role-card .text-button,.permission-grid .check,.panel.quick button,.mobile-more button{min-height:44px}
+.permission-grid .check{line-height:1.4}
+.role-editor .check{min-height:44px}
+.role-editor input:not([type=checkbox]),.role-editor button{min-height:44px}

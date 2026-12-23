@@ -7,6 +7,7 @@ import { BUSINESS_ACTIVITIES } from './businessActivities.js'
 import { validateSession } from './session.js'
 import { useCallback, useId, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api.js'
+import VendingMachines from './VendingMachines.jsx'
 import GasVehicles from './GasVehicles.jsx'
 import ReceiptImage from './ReceiptImage.jsx'
 import { useReceiptActivity, useReceiptProgress } from './ReceiptProgress.jsx'
@@ -15,6 +16,7 @@ import companyLogo from './assets/quintyne-realty-logo.svg'
 const NAV = [
   ['receipts', 'Receipts', 'R'],
   ['gas', 'Gas & vehicles', 'G'],
+  ['vending', 'Vending machines', 'V'],
   ['overview', 'Overview', '⌂'],
   ['reports', 'Financial reports', '↗'],
   ['users', 'Users', '♙'],
@@ -23,11 +25,8 @@ const NAV = [
 ]
 
 
-const ALL_PERMISSIONS = [
-  'CONFIG_USERS_READ', 'CONFIG_USERS_CREATE', 'CONFIG_USERS_UPDATE', 'CONFIG_USERS_DELETE',
-  'CONFIG_ROLES_READ', 'CONFIG_ROLES_CREATE', 'CONFIG_ROLES_UPDATE', 'AUDIT_LOG_READ',
-  'RECEIPTS_READ', 'RECEIPTS_CREATE', 'RECEIPTS_UPDATE', 'RECEIPTS_DELETE',
-]
+const ALL_PERMISSIONS = ['CONFIG_USERS_READ', 'CONFIG_ROLES_READ', 'AUDIT_LOG_READ', 'RECEIPTS_READ']
+const adminViews = { users: 'CONFIG_USERS_READ', roles: 'CONFIG_ROLES_READ', audit: 'AUDIT_LOG_READ' }
 
 const initials = (name = '') => name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase() || 'U'
 const fmtDate = (value) => value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) : '—'
@@ -148,12 +147,12 @@ function UserForm({ roles, user, onSave, onClose }) {
 }
 
 function RoleForm({ role, onSave, onClose }) {
-  const [form, setForm] = useState({ code: role?.code || '', name: role?.name || '', permissions: role?.permissions || [], is_active: role?.is_active ?? true })
+  const [form, setForm] = useState({ code: role?.code || '', name: role?.name || '', permissions: role?.permissions?.filter(p => ALL_PERMISSIONS.includes(p)) || [], is_active: role?.is_active ?? true })
   const toggle = (p) => setForm({ ...form, permissions: form.permissions.includes(p) ? form.permissions.filter(x => x !== p) : [...form.permissions, p] })
-  return <form className="form" onSubmit={(e) => { e.preventDefault(); onSave(form) }}>
+  return <form className="form role-editor" onSubmit={(e) => { e.preventDefault(); onSave(form) }}>
     <label>Role name<input name="name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
     {!role && <label>Role code<input name="code" required pattern="[A-Z][A-Z0-9_]{1,63}" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '') })} placeholder="TEAM_MANAGER" /></label>}
-    <fieldset><legend>Permissions</legend><div className="permission-grid">{ALL_PERMISSIONS.map(p => <label className="check" key={p}><input name={`permissions[${p}]`} type="checkbox" checked={form.permissions.includes(p)} onChange={() => toggle(p)} /> {p.replaceAll('_', ' ').toLowerCase()}</label>)}</div></fieldset>
+    <fieldset><legend>Read access</legend><p>Only super administrators can change data.</p><div className="permission-grid">{ALL_PERMISSIONS.map(p => <label className="check" key={p}><input name={`permissions[${p}]`} type="checkbox" checked={form.permissions.includes(p)} onChange={() => toggle(p)} /> {p === 'RECEIPTS_READ' ? 'Receipts, reports, vehicles and vending' : p.replaceAll('_', ' ').toLowerCase()}</label>)}</div></fieldset>
     {role && <label className="check"><input name="is_active" type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} /> Active role</label>}
     <footer><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button">Save role</button></footer>
   </form>
@@ -620,7 +619,7 @@ export default function App() {
   const [mobileMenu, setMobileMenu] = useState(false)
   const status = new URLSearchParams(location.search).get('status')
 
-  const can = useCallback((permission) => session?.permissions?.includes('*') || session?.permissions?.includes(permission), [session])
+  const can = useCallback((permission) => canFrom(session, permission), [session])
   useReceiptProgress(receiptJobs, setReceiptJobs)
   useReceiptActivity(session, can('RECEIPTS_READ'), can('RECEIPTS_CREATE'), receiptJobs, setReceiptJobs, receipts, setReceipts)
   const load = useCallback(async (silent = false, afterGoogleLogin = false) => {
@@ -629,6 +628,10 @@ export default function App() {
       const bootstrap = validateSession(await api('/auth/bootstrap'))
       setSession(bootstrap)
       if (afterGoogleLogin) setView('receipts')
+      if (!bootstrap.user.is_super_admin) {
+        setReceiptJobs([])
+        setModal(null)
+      }
       setLoading(false)
       // Fast initial load: only fetch essential active workspace data
       const primaryRequests = [
@@ -678,7 +681,7 @@ export default function App() {
     if ((view === 'users' || view === 'overview') && canFrom(session, 'CONFIG_USERS_READ') && !users.length) {
       api('/configuration/users').then(setUsers).catch(() => {})
     }
-    if ((view === 'roles' || view === 'overview') && canFrom(session, 'CONFIG_ROLES_READ') && !roles.length) {
+    if ((view === 'roles' || view === 'users' || view === 'overview') && canFrom(session, 'CONFIG_ROLES_READ') && !roles.length) {
       api('/configuration/roles').then(setRoles).catch(() => {})
     }
     if ((view === 'audit' || view === 'overview') && canFrom(session, 'AUDIT_LOG_READ') && !logs.length) {
@@ -716,7 +719,14 @@ export default function App() {
   const uploadDocument = async (form, previewJobId) => { try { await api(previewJobId ? `/receipts/from-preview/${previewJobId}` : '/receipts', { method: 'POST', body: form }); if (previewJobId) setReceiptJobs(current => current.filter(job => job.job_id !== previewJobId)); setModal(null); flash(form.has('manual_entry') ? 'Manual entry saved.' : 'Upload saved with the reviewed OCR details.'); await load(true) } catch (e) { flash(e.message, 'error') } }
   const removeReceipt = async (item) => { if (!confirm(`Delete ${item.filename || item.vendor || 'this manual entry'}?`)) return; try { await api(`/receipts/${item.id}`, { method: 'DELETE' }); flash('Document deleted.'); await load() } catch (e) { flash(e.message, 'error') } }
   const removeUser = async (user) => { if (!confirm(`Delete ${user.full_name}? This action disables their access.`)) return; try { await api(`/configuration/users/${user.id}`, { method: 'DELETE' }); flash('User deleted.'); await load() } catch (e) { flash(e.message, 'error') } }
-  const logout = async () => { try { await api('/auth/logout', { method: 'POST' }) } finally { setReceiptJobs([]); setSession(null) } }
+  const logout = async () => {
+    try { await api('/auth/logout', { method: 'POST' }) }
+    finally {
+      setReceiptJobs([]); setReceipts([]); setVehicles([])
+      setUsers([]); setRoles([]); setLogs([]); setSummary(null)
+      setModal(null); setSession(null)
+    }
+  }
 
   if (loading) return <div className="loading"><div className="spinner"/><span>Loading Quintyne Realty inc…</span></div>
   if (!session?.user) return <Login onSignedIn={finishGoogleSignIn} error={notice?.type === 'error' ? notice.text : null} />
@@ -742,21 +752,24 @@ export default function App() {
     </>
   }
 
+  const navigation = NAV.filter(([id]) => id === 'overview' || can(adminViews[id] || 'RECEIPTS_READ'))
+  const more = navigation.filter(([id]) => id === 'vending' || adminViews[id])
   const activeJobCount = receiptJobs.filter(job => ['queued', 'processing'].includes(job.status)).length
   return <div className="shell">
     <aside>
       <div className="brand"><img className="brand-logo small" src={companyLogo} alt="Quintyne Realty inc"/><div><strong>Quintyne Realty inc</strong><span>Administration</span></div></div>
-      <nav>{NAV.map(([id, label, icon]) => <div className="nav-group" key={id}>{id === 'reports' ? reportMenu(false, label, icon) : <button className={view === id ? 'active' : ''} onClick={() => changeView(id)}><span>{icon}</span>{label}</button>}</div>)}</nav>
+      <nav>{navigation.map(([id, label, icon]) => <div className="nav-group" key={id}>{id === 'reports' ? reportMenu(false, label, icon) : <button className={view === id ? 'active' : ''} onClick={() => changeView(id)}><span>{icon}</span>{label}</button>}</div>)}</nav>
       <div className="account"><div className="avatar">{initials(session.user.full_name)}</div><div><strong>{session.user.full_name}</strong><span>{session.user.email}</span></div><button onClick={logout} title="Sign out">↪</button></div>
     </aside>
     <header className="mobile-header"><img className="brand-logo small" src={companyLogo} alt="Quintyne Realty inc"/><div><strong>Quintyne Realty inc</strong><span>{NAV.find(n => n[0] === view)?.[1]}</span></div><button onClick={logout} aria-label="Sign out">↪</button></header>
     <main className="content">
       <header className="topbar"><div><p className="eyebrow">ADMINISTRATION PORTAL</p><h1>{NAV.find(n => n[0] === view)?.[1]}</h1></div><div className={`live ${activeJobCount ? 'processing' : ''}`}><i/> {activeJobCount ? `Processing ${activeJobCount} receipt${activeJobCount > 1 ? 's' : ''}…` : 'Secure session'}</div></header>
       {notice && <div className={`notice ${notice.type}`}>{notice.text}<button onClick={() => setNotice(null)}>×</button></div>}
-      {view === 'overview' && <Overview users={users} roles={roles} logs={logs} user={session.user} setView={setView} />}
+      {view === 'overview' && <Overview users={users} roles={roles} logs={logs} user={session.user} setView={setView} navigation={navigation} />}
       {view === 'users' && <section><div className="section-head"><div><h2>People with access</h2><p>Manage accounts, roles, and activation status.</p></div>{can('CONFIG_USERS_CREATE') && <button className="button" onClick={() => setModal({ type: 'user' })}>+ Add user</button>}</div><div className="toolbar"><input name="user_search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search users…"/><span>{filteredUsers.length} users</span></div><div className="table-wrap"><table><thead><tr><th>User</th><th>Roles</th><th>Status</th><th>Last activity</th><th/></tr></thead><tbody>{filteredUsers.map(u => <tr key={u.id}><td><div className="person"><div className="avatar soft">{initials(u.full_name)}</div><div><strong>{u.full_name}</strong><span>{u.email}</span></div></div></td><td>{u.is_super_admin ? <span className="tag purple">Super admin</span> : u.role_ids?.length ? <span className="tag">{u.role_ids.length} role{u.role_ids.length > 1 ? 's' : ''}</span> : <span className="dim">No role</span>}</td><td><span className={`status ${u.is_active ? 'on' : 'off'}`}>{u.is_active ? 'Active' : 'Inactive'}</span></td><td>{fmtDate(u.last_activity_at)}</td><td className="actions">{can('CONFIG_USERS_UPDATE') && <button onClick={() => setModal({ type: 'user', user: u })}>Edit</button>}{can('CONFIG_USERS_DELETE') && u.id !== session.user.id && <button className="danger-link" onClick={() => removeUser(u)}>Delete</button>}</td></tr>)}</tbody></table>{!filteredUsers.length && <Empty text="No users match your search."/>}</div></section>}
-      {view === 'roles' && <section><div className="section-head"><div><h2>Roles & permissions</h2><p>Group permissions into reusable access profiles.</p></div>{can('CONFIG_ROLES_CREATE') && <button className="button" onClick={() => setModal({ type: 'role' })}>+ New role</button>}</div><div className="card-grid">{roles.map(r => <article className="role-card" key={r.id}><div className="role-icon">◇</div><div className="role-title"><h3>{r.name}</h3><span className={`status ${r.is_active ? 'on' : 'off'}`}>{r.is_active ? 'Active' : 'Inactive'}</span></div><code>{r.code}</code><p>{r.permissions?.length || 0} permissions assigned</p><div className="chips">{r.permissions?.slice(0, 3).map(p => <span key={p}>{p.replaceAll('_', ' ').toLowerCase()}</span>)}{r.permissions?.length > 3 && <span>+{r.permissions.length - 3} more</span>}</div>{can('CONFIG_ROLES_UPDATE') && <button className="text-button" onClick={() => setModal({ type: 'role', role: r })}>Edit role →</button>}</article>)}{!roles.length && <Empty text="No roles have been created."/>}</div></section>}
+      {view === 'roles' && <section><div className="section-head"><div><h2>Roles & permissions</h2><p>Roles grant read access. Only super administrators can change data.</p></div>{can('CONFIG_ROLES_CREATE') && <button className="button" onClick={() => setModal({ type: 'role' })}>+ New role</button>}</div><div className="card-grid">{roles.map(r => <article className="role-card" key={r.id}><div className="role-icon">◇</div><div className="role-title"><h3>{r.name}</h3><span className={`status ${r.is_active ? 'on' : 'off'}`}>{r.is_active ? 'Active' : 'Inactive'}</span></div><code>{r.code}</code><p>{r.permissions?.length || 0} permissions assigned</p><div className="chips">{r.permissions?.slice(0, 3).map(p => <span key={p}>{p.replaceAll('_', ' ').toLowerCase()}</span>)}{r.permissions?.length > 3 && <span>+{r.permissions.length - 3} more</span>}</div>{can('CONFIG_ROLES_UPDATE') && <button className="text-button" onClick={() => setModal({ type: 'role', role: r })}>Edit role →</button>}</article>)}{!roles.length && <Empty text="No roles have been created."/>}</div></section>}
       {view === 'receipts' && (can('RECEIPTS_READ') ? <ReceiptsView items={receipts} previews={receiptJobs} can={can} isAdmin={session.user.is_super_admin} DropZone={DropZone} Modal={Modal} onUpload={() => setModal({type:'upload', documentType:'receipt'})} onFiles={startBackgroundReceipts} onReview={backgroundJob => setModal({type:'upload', documentType:'receipt', backgroundJob})} onDismiss={(id, message) => { setReceiptJobs(current => current.filter(job => job.job_id !== id)); if (message) flash(message) }} onDeleteStarted={id => setReceiptJobs(current => current.map(job => job.job_id === id ? { ...job, previous_status: job.status, status: 'deleting' } : job))} onDeleteFailed={id => setReceiptJobs(current => current.map(job => job.job_id === id ? { ...job, status: job.previous_status || 'completed', previous_status: undefined } : job))} onReextractAll={async previews => { const results = await Promise.allSettled(previews.map(preview => api(`/receipts/preview/${preview.job_id}/re-extract`, { method: 'POST' }))); setReceiptJobs(current => current.map(job => results.find((result, index) => result.status === 'fulfilled' && previews[index].job_id === job.job_id) ? { ...job, status: 'queued', stage: 'queued', needs_processing: true, reextracting: true } : job)); const failed = results.filter(result => result.status === 'rejected').length; if (failed) flash(`${failed} invoice${failed === 1 ? '' : 's'} could not be re-extracted.`, 'error'); else flash(`Re-extraction started for ${previews.length} invoice${previews.length === 1 ? '' : 's'}.`) }} onDelete={removeReceipt} onRefresh={() => load(true)}/> : <Empty text="You do not have permission to view receipts."/>)}
+      {view === 'vending' && can('RECEIPTS_READ') && <VendingMachines can={can} Modal={Modal}/>}
       {view === 'gas' && can('RECEIPTS_READ') && <GasVehicles canEdit={can('RECEIPTS_UPDATE')} vehicles={vehicles} receipts={receipts.filter(item => item.category === 'gas' && item.vehicle_id)} canCreate={can('RECEIPTS_CREATE')} canDelete={can('RECEIPTS_DELETE')} onRefresh={async () => setVehicles(await api('/vehicles'))} onAddReceipt={() => setModal({type:'upload', documentType:'gas-receipt'})}/>}
       {view === 'reports' && can('RECEIPTS_READ') && <Reports entries={entries} setEntries={setEntries}
         canEdit={can('RECEIPTS_UPDATE')} error={reportError} retry={() => setReportRevision(n => n + 1)}
@@ -768,12 +781,12 @@ export default function App() {
         summary={summary} year={reportYear} setYear={setReportYear} receipts={receipts} activity={reportActivity} setActivity={setReportActivity}/>}
       {view === 'audit' && <section><div className="section-head"><div><h2>Audit log</h2><p>A chronological record of administrative activity.</p></div><button className="button secondary" onClick={() => api('/audit-logs?limit=100').then(setLogs)}>Refresh</button></div><div className="table-wrap"><table><thead><tr><th>Event</th><th>Resource</th><th>Actor</th><th>Date & time</th></tr></thead><tbody>{logs.map(log => <tr key={log.id}><td><strong>{log.action?.replaceAll('_', ' ') || 'EVENT'}</strong></td><td>{log.resource_type || '—'} <span className="dim">{log.resource_id?.slice?.(0, 8)}</span></td><td className="mono">{log.actor_id?.slice?.(0, 8) || 'System'}</td><td>{fmtDate(log.created_at)}</td></tr>)}</tbody></table>{!logs.length && <Empty text="No audit activity to show."/>}</div></section>}
     </main>
-    {mobileMenu && <div className="mobile-more" onClick={() => setMobileMenu(false)}><div onClick={e => e.stopPropagation()}><header><strong>Administration</strong><button onClick={() => setMobileMenu(false)}>×</button></header>{NAV.filter(([id]) => ['users','roles','audit'].includes(id)).map(([id,label,icon]) => <button key={id} onClick={() => changeView(id)}><span>{icon}</span>{label}<b>›</b></button>)}</div></div>}
+    {mobileMenu && <div className="mobile-more" onClick={() => setMobileMenu(false)}><div onClick={e => e.stopPropagation()}><header><strong>Administration</strong><button onClick={() => setMobileMenu(false)}>×</button></header>{more.map(([id,label,icon]) => <button key={id} onClick={() => changeView(id)}><span>{icon}</span>{label}<b>›</b></button>)}</div></div>}
     <nav className="mobile-nav" aria-label="Primary navigation">
-      {NAV.filter(([id]) => ['receipts','gas','reports','overview'].includes(id)).map(([id,label,icon]) => id === 'reports'
+      {navigation.filter(([id]) => ['receipts','gas','reports','overview'].includes(id)).map(([id,label,icon]) => id === 'reports'
         ? <div className="mobile-reports" key={id}>{reportMenu(true, label, icon)}</div>
         : <button key={id} className={view === id ? 'active' : ''} onClick={() => changeView(id)}><span>{icon}</span><small>{label}</small></button>)}
-      <button className={['users','roles','audit'].includes(view) ? 'active' : ''} onClick={() => { setReportsOpen(false); setMobileMenu(true) }}><span>•••</span><small>More</small></button>
+      {more.length > 0 && <button className={more.some(([id]) => id === view) ? 'active' : ''} onClick={() => { setReportsOpen(false); setMobileMenu(true) }}><span>•••</span><small>More</small></button>}
     </nav>
     {modal?.type === 'user' && <Modal title={modal.user ? 'Edit user' : 'Add a user'} onClose={() => setModal(null)}><UserForm roles={roles} user={modal.user} onSave={saveUser} onClose={() => setModal(null)}/></Modal>}
     {modal?.type === 'role' && <Modal title={modal.role ? 'Edit role' : 'Create a role'} onClose={() => setModal(null)}><RoleForm role={modal.role} onSave={saveRole} onClose={() => setModal(null)}/></Modal>}
@@ -807,9 +820,16 @@ function Reports({ entries, setEntries, summary, year, setYear, receipts, activi
 function categoryLabel(value) { return CATEGORIES.find(([id]) => id === value)?.[1] || value?.replaceAll('_',' ') || 'Other' }
 function money(value, currency='CAD') { const code = (!currency || currency === 'CHF') ? 'CAD' : currency; return new Intl.NumberFormat(undefined,{style:'currency',currency: code}).format(Number(value || 0)) }
 
-function canFrom(session, permission) { return session.permissions?.includes('*') || session.permissions?.includes(permission) }
+function canFrom(session, permission) {
+  return session?.user?.is_super_admin === true ||
+    (ALL_PERMISSIONS.includes(permission) && session?.permissions?.includes(permission))
+}
 function Empty({ text }) { return <div className="empty"><span>◇</span><p>{text}</p></div> }
-function Overview({ users, roles, logs, user, setView }) {
+function Overview({ users, roles, logs, user, setView, navigation }) {
+  if (!user.is_super_admin) return <section className="panel quick"><h3>Read access</h3>
+    {navigation.filter(([id]) => id !== 'overview').map(([id, label, icon]) =>
+      <button key={id} onClick={() => setView(id)}><span>{icon}</span><strong>{label}</strong></button>)}
+  </section>
   const active = users.filter(u => u.is_active).length
   return <section><div className="welcome"><div><p className="eyebrow">WELCOME BACK</p><h2>Good to see you, {user.full_name?.split(' ')[0]}.</h2><p>Here’s what’s happening across your administration workspace.</p></div><div className="date-card"><span>Today</span><strong>{new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())}</strong></div></div><div className="stats"><article><span>Managed users</span><strong>{users.length}</strong><small>{active} currently active</small></article><article><span>Access roles</span><strong>{roles.length}</strong><small>{roles.filter(r => r.is_active).length} available</small></article><article><span>Recent events</span><strong>{logs.length}</strong><small>Latest 100 audit entries</small></article></div><div className="overview-grid"><article className="panel"><div className="panel-head"><div><h3>Recent activity</h3><p>Latest administrative events</p></div><button onClick={() => setView('audit')}>View all</button></div><div className="activity">{logs.slice(0, 5).map(log => <div key={log.id}><i/><div><strong>{log.action?.replaceAll('_', ' ')}</strong><span>{log.resource_type || 'System event'}</span></div><time>{fmtDate(log.created_at)}</time></div>)}{!logs.length && <Empty text="No recent activity."/>}</div></article><article className="panel quick"><h3>Quick actions</h3><p>Jump to a common task</p><button onClick={() => setView('users')}><span>♙</span><div><strong>Manage users</strong><small>Add, update, or deactivate access</small></div>→</button><button onClick={() => setView('roles')}><span>◇</span><div><strong>Configure roles</strong><small>Review role permissions</small></div>→</button></article></div></section>
 }
