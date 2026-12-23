@@ -45,7 +45,12 @@
 ## `src/GasVehicles.jsx`
 
 - L7 `vehicleCatalogCache`
-- L8 `GasVehicles`
+- L9 `GasVehicles`
+
+## `src/TripHistory.jsx`
+
+- `TripHistory` pages logged trips by inclusive date range and refreshes vehicle totals.
+- `TripEditor` updates an existing trip with its last modification timestamp.
 
 ## `src/googleMaps.js`
 
