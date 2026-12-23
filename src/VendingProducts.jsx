@@ -1,5 +1,6 @@
 ﻿import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
+import VendingStockReview from './VendingStockReview'
 import { blankProduct, money, priceProduct, productForm, productPayload } from './vendingPricing'
 
 const endpoint = '/vending-machines/products'
@@ -72,6 +73,15 @@ export default function VendingProducts({ machines, can }) {
     setError(''); setNotice('')
     editor.current?.scrollIntoView({ block: 'start' })
   }
+  const priceStock = line => {
+    if ((editing || form !== blankProduct) && !window.confirm('Replace the open pricing form with this item?')) return
+    setEditing(null)
+    setError('')
+    setForm({ ...blankProduct, name: line.name, pack_cents: (line.pack_cents / 100).toFixed(2),
+      purchase_tax_bps: line.tax_bps == null ? '' : String(line.tax_bps / 100) })
+    setNotice('Check the receipt price and purchase tax. Enter the number of sellable items covered by this line before saving.')
+    editor.current?.scrollIntoView({ block: 'start' })
+  }
   const save = async event => {
     event.preventDefault()
     if (!calculation || busy || !product.name || !can(editing ? 'RECEIPTS_UPDATE' : 'RECEIPTS_CREATE')) return
@@ -103,6 +113,7 @@ export default function VendingProducts({ machines, can }) {
   const machineOptions = machines.map(m => <option key={m.id} value={m.id}>{m.name}</option>)
   const visible = products.filter(row => !filter || !row.machine_id || row.machine_id === filter)
   return <section className="vending-products">
+    {can('RECEIPTS_UPDATE') && <VendingStockReview onPrice={priceStock}/>}
     <div className="section-head" ref={editor}><div><h2>{editing ? 'Edit product' : 'Product pricing'}</h2>
       <p>Compare pack costs and machine prices in Canadian dollars.</p></div>
       {!editing && <button className="button secondary" disabled={busy} onClick={() => {
