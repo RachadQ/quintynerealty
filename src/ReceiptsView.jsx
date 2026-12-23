@@ -152,31 +152,46 @@ export default function ReceiptsView({ items, onReceipts, previews, onDismiss, o
     return () => { active = false; clearTimeout(timer); clearInterval(syncTimer) }
   }, [pending.length, isAdmin, onReceipts])
   const [activity, setActivity] = useState('')
-  const [query, setQuery] = useState('')
-  const [company, setCompany] = useState('')
+  const [companySearch, setCompanySearch] = useState('')
   const [transaction, setTransaction] = useState('')
-  const [receiptDate, setReceiptDate] = useState('')
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
+  const [receiptYear, setReceiptYear] = useState('')
   const [receiptCategory, setReceiptCategory] = useState('')
-  const [subtotalFilter, setSubtotalFilter] = useState('')
-  const [hstFilter, setHstFilter] = useState('')
-  const [totalFilter, setTotalFilter] = useState('')
+  const [subtotalMin, setSubtotalMin] = useState('')
+  const [subtotalMax, setSubtotalMax] = useState('')
+  const [hstMin, setHstMin] = useState('')
+  const [hstMax, setHstMax] = useState('')
+  const [totalMin, setTotalMin] = useState('')
+  const [totalMax, setTotalMax] = useState('')
+  const [activeFilter, setActiveFilter] = useState('')
   const [reextracting, setReextracting] = useState(false)
   const [selected, setSelected] = useState(null)
   const currentReceipt = items.find(row => row.id === selected?.id)
+  const filterArea = useRef(null)
   const companyChoices = [...new Set(items.map(item => normalizeCompany(item.vendor)).filter(Boolean))].sort((a, b) => a.localeCompare(b))
   const categoryChoices = [...new Map(items.filter(item => item.category).map(item => [item.category, item.category_label || category(item.category)])).entries()].sort((a, b) => a[1].localeCompare(b[1]))
-  const matchesAmount = (value, filter) => !filter || (value != null && Math.round(Number(value) * 100) === Math.round(Number(filter) * 100))
+  const yearChoices = [...new Set(items.map(item => String(item.incurred_at || '').slice(0, 4)).filter(year => /^\d{4}$/.test(year)))].sort().reverse()
+  const matchesAmountRange = (value, minimum, maximum) => {
+    if (minimum === '' && maximum === '') return true
+    if (value == null) return false
+    const cents = Math.round(Number(value) * 100)
+    return (minimum === '' || cents >= Math.round(Number(minimum) * 100)) &&
+      (maximum === '' || cents <= Math.round(Number(maximum) * 100))
+  }
   const shown = (onlyPending ? pending : items).filter(item => {
     const matchesActivity = !activity || normalizeBusinessActivity(item.business_activity) === activity
-    const matchesCompany = !company || normalizeCompany(item.vendor) === company
-    const matchesTransaction = !transaction || (item.transaction_type || 'expense') === transaction
-    const matchesDate = !receiptDate || String(item.incurred_at || '').slice(0, 10) === receiptDate
-    const matchesCategory = !receiptCategory || item.category === receiptCategory
-    const matchesAmounts = matchesAmount(item.business_subtotal, subtotalFilter) &&
-      matchesAmount(item.hst_amount, hstFilter) && matchesAmount(item.amount, totalFilter)
+    const searchText = companySearch.trim().toLowerCase()
     const searchable = `${normalizeCompany(item.vendor)} ${item.filename || ''}`.toLowerCase()
-    return matchesActivity && matchesCompany && matchesTransaction && matchesDate && matchesCategory &&
-      matchesAmounts && searchable.includes(query.toLowerCase())
+    const matchesCompany = !searchText || searchable.includes(searchText)
+    const matchesTransaction = !transaction || (item.transaction_type || 'expense') === transaction
+    const incurredDate = String(item.incurred_at || '').slice(0, 10)
+    const matchesDate = (!dateFrom || incurredDate >= dateFrom) && (!dateTo || incurredDate <= dateTo) &&
+      (!receiptYear || incurredDate.startsWith(receiptYear))
+    const matchesCategory = !receiptCategory || item.category === receiptCategory
+    const matchesAmounts = matchesAmountRange(item.business_subtotal, subtotalMin, subtotalMax) &&
+      matchesAmountRange(item.hst_amount, hstMin, hstMax) && matchesAmountRange(item.amount, totalMin, totalMax)
+    return matchesActivity && matchesCompany && matchesTransaction && matchesDate && matchesCategory && matchesAmounts
   })
   const [page, setPage] = useState(1)
   const listStart = useRef(null)
@@ -185,19 +200,87 @@ export default function ReceiptsView({ items, onReceipts, previews, onDismiss, o
   const offset = (currentPage - 1) * RECEIPTS_PER_PAGE
   const pageItems = shown.slice(offset, offset + RECEIPTS_PER_PAGE)
 
-  useEffect(() => { setPage(1) }, [activity, query, company, transaction, receiptDate, receiptCategory, subtotalFilter, hstFilter, totalFilter, onlyPending])
+  useEffect(() => { setPage(1) }, [activity, companySearch, transaction, dateFrom, dateTo, receiptYear, receiptCategory, subtotalMin, subtotalMax, hstMin, hstMax, totalMin, totalMax, onlyPending])
   useEffect(() => { setPage(previous => Math.min(previous, pageCount)) }, [pageCount])
+
+  useEffect(() => {
+    if (!activeFilter) return undefined
+    const closeOnOutside = event => {
+      if (!filterArea.current?.contains(event.target)) setActiveFilter('')
+    }
+    const closeOnEscape = event => {
+      if (event.key === 'Escape') setActiveFilter('')
+    }
+    document.addEventListener('pointerdown', closeOnOutside)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutside)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [activeFilter])
 
   function clearFilters() {
     setActivity('')
-    setQuery('')
-    setCompany('')
+    setCompanySearch('')
     setTransaction('')
-    setReceiptDate('')
+    setDateFrom('')
+    setDateTo('')
+    setReceiptYear('')
     setReceiptCategory('')
-    setSubtotalFilter('')
-    setHstFilter('')
-    setTotalFilter('')
+    setSubtotalMin('')
+    setSubtotalMax('')
+    setHstMin('')
+    setHstMax('')
+    setTotalMin('')
+    setTotalMax('')
+    setActiveFilter('')
+  }
+
+  function amountRangeFilter(label, min, setMin, max, setMax) {
+    return <div className="receipt-filter-fields receipt-amount-filter">
+      <label>{label} from (CAD)<input type="number" step="0.01" inputMode="decimal" value={min}
+        onChange={event => setMin(event.target.value)} placeholder="No minimum"/></label>
+      <label>{label} to (CAD)<input type="number" step="0.01" inputMode="decimal" value={max}
+        onChange={event => setMax(event.target.value)} placeholder="No maximum"/></label>
+      <small>Use the same value in both fields to match an exact amount.</small>
+    </div>
+  }
+
+  const filterContents = {
+    company: <div className="receipt-filter-fields">
+      <label>Company search
+        <input type="search" role="combobox" aria-autocomplete="list" list="receipt-company-options"
+          value={companySearch} onChange={event => setCompanySearch(event.target.value)}
+          placeholder="Search company or filename"/>
+      </label>
+      <datalist id="receipt-company-options">{companyChoices.map(name => <option key={name} value={name}/>)}</datalist>
+    </div>,
+    date: <div className="receipt-filter-fields receipt-date-filter">
+      <label>From<input type="date" value={dateFrom} onChange={event => setDateFrom(event.target.value)}/></label>
+      <label>To<input type="date" value={dateTo} onChange={event => setDateTo(event.target.value)}/></label>
+      <label>Year<select value={receiptYear} onChange={event => setReceiptYear(event.target.value)}>
+        <option value="">All years</option>{yearChoices.map(year => <option key={year} value={year}>{year}</option>)}
+      </select></label>
+      <small>Use the same date for From and To to filter one day.</small>
+    </div>,
+    activity: <div className="receipt-filter-fields">
+      <label>Business type<select value={activity} onChange={event => setActivity(event.target.value)}>
+        <option value="">All business types</option>{choices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select></label>
+    </div>,
+    category: <div className="receipt-filter-fields">
+      <label>Category<select value={receiptCategory} onChange={event => setReceiptCategory(event.target.value)}>
+        <option value="">All categories</option>{categoryChoices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select></label>
+    </div>,
+    transaction: <div className="receipt-filter-fields">
+      <label>Transaction<select value={transaction} onChange={event => setTransaction(event.target.value)}>
+        <option value="">All transactions</option><option value="expense">Expense</option><option value="income">Income</option>
+      </select></label>
+    </div>,
+    subtotal: amountRangeFilter('Subtotal', subtotalMin, setSubtotalMin, subtotalMax, setSubtotalMax),
+    hst: amountRangeFilter('HST', hstMin, setHstMin, hstMax, setHstMax),
+    total: amountRangeFilter('Total', totalMin, setTotalMin, totalMax, setTotalMax),
   }
 
   function changePage(next) {
@@ -213,6 +296,20 @@ export default function ReceiptsView({ items, onReceipts, previews, onDismiss, o
       <button className="button secondary" disabled={currentPage === pageCount} onClick={() => changePage(currentPage + 1)}>Next</button>
     </div>
   )
+  const filterHeaders = [
+    ['company', 'Company'], ['date', 'Date'], ['activity', 'Business type'], ['category', 'Category'],
+    ['transaction', 'Transaction'], ['subtotal', 'Subtotal'], ['hst', 'HST'], ['total', 'Total'],
+  ]
+  const filtersWithValues = {
+    company: !!companySearch.trim(),
+    date: !!(dateFrom || dateTo || receiptYear),
+    activity: !!activity,
+    category: !!receiptCategory,
+    transaction: !!transaction,
+    subtotal: !!(subtotalMin || subtotalMax),
+    hst: !!(hstMin || hstMax),
+    total: !!(totalMin || totalMax),
+  }
 
   return <section>
     <div className="section-head"><div><h2>{can('RECEIPTS_READ_ALL') ? 'Business receipts' : 'My receipts'}</h2><p>{can('RECEIPTS_READ_ALL') ? 'Track receipts by business activity and expense category.' : 'Only receipts and invoices you entered appear here.'}</p></div>{can('RECEIPTS_CREATE') && <button className="button" onClick={onUpload}>+ Add receipt</button>}</div>
@@ -251,20 +348,24 @@ export default function ReceiptsView({ items, onReceipts, previews, onDismiss, o
       <div className="saved-receipts-header"><div><h3>Saved receipts</h3><p>{shown.length} result{shown.length === 1 ? '' : 's'}</p></div><button type="button" className="button secondary" onClick={clearFilters}>Clear filters</button></div>
     </div>
     {pagination && <div className="receipt-page-start" ref={listStart} tabIndex={-1} aria-live="polite">{pagination}</div>}
-    {items.length > 0 && <div className="receipt-table-wrap" role="region" aria-label="Saved receipts"><table className="receipt-table">
+    {items.length > 0 && <div className="receipt-table-wrap" role="region" aria-label="Saved receipts" ref={filterArea}><table className="receipt-table">
       <thead>
-        <tr><th scope="col">Company</th><th scope="col">Date</th><th scope="col">Business type</th><th scope="col">Category</th><th scope="col">Transaction</th><th scope="col" className="receipt-money">Subtotal</th><th scope="col" className="receipt-money">HST</th><th scope="col" className="receipt-money">Total</th><th scope="col"><span className="sr-only">Actions</span></th></tr>
-        <tr className="receipt-filter-row">
-          <th data-filter-label="Company"><select aria-label="Filter by company" value={company} onChange={e => setCompany(e.target.value)}><option value="">All companies</option>{companyChoices.map(name => <option key={name} value={name}>{name}</option>)}</select><input type="search" aria-label="Search company or filename" value={query} onChange={e => setQuery(e.target.value)} placeholder="Name or file"/></th>
-          <th data-filter-label="Date"><input type="date" aria-label="Filter by date" value={receiptDate} onChange={e => setReceiptDate(e.target.value)}/></th>
-          <th data-filter-label="Business type"><select aria-label="Filter by business type" value={activity} onChange={e => setActivity(e.target.value)}><option value="">All types</option>{choices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></th>
-          <th data-filter-label="Category"><select aria-label="Filter by category" value={receiptCategory} onChange={e => setReceiptCategory(e.target.value)}><option value="">All categories</option>{categoryChoices.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></th>
-          <th data-filter-label="Transaction"><select aria-label="Filter by transaction" value={transaction} onChange={e => setTransaction(e.target.value)}><option value="">All types</option><option value="expense">Expense</option><option value="income">Income</option></select></th>
-          <th data-filter-label="Subtotal"><input type="number" step="0.01" inputMode="decimal" aria-label="Filter by exact subtotal in CAD" value={subtotalFilter} onChange={e => setSubtotalFilter(e.target.value)} placeholder="Exact CAD"/></th>
-          <th data-filter-label="HST"><input type="number" step="0.01" inputMode="decimal" aria-label="Filter by exact HST in CAD" value={hstFilter} onChange={e => setHstFilter(e.target.value)} placeholder="Exact CAD"/></th>
-          <th data-filter-label="Total"><input type="number" step="0.01" inputMode="decimal" aria-label="Filter by exact total in CAD" value={totalFilter} onChange={e => setTotalFilter(e.target.value)} placeholder="Exact CAD"/></th>
-          <th data-filter-label="Actions" aria-hidden="true"/>
-        </tr>
+        <tr>{filterHeaders.map(([key, label]) => <th key={key} scope="col">
+          <div className="receipt-column-heading"><span>{label}</span><button type="button"
+            className={`receipt-filter-button ${activeFilter === key ? 'active' : ''} ${filtersWithValues[key] ? 'has-filter' : ''}`}
+            aria-label={`Filter by ${label.toLowerCase()}`} aria-expanded={activeFilter === key}
+            aria-controls={activeFilter === key ? 'receipt-filter-panel' : undefined}
+            onClick={() => setActiveFilter(current => current === key ? '' : key)}>
+            <span className="receipt-filter-icon" aria-hidden="true"/>
+          </button>
+          </div>
+        </th>)}<th scope="col"><span className="sr-only">Actions</span></th></tr>
+        {activeFilter && <tr className="receipt-filter-panel-row" id="receipt-filter-panel"><th colSpan="9">
+          <div className="receipt-filter-panel">
+            <div className="receipt-filter-panel-content"><strong>Filter by {filterHeaders.find(([key]) => key === activeFilter)?.[1]}</strong>{filterContents[activeFilter]}</div>
+            <button type="button" className="button secondary" onClick={() => setActiveFilter('')}>Done</button>
+          </div>
+        </th></tr>}
       </thead>
       <tbody>{pageItems.map(item => <tr key={item.id}><td data-label="Company"><button type="button" className="receipt-company-button" onClick={() => setSelected(item)}>{normalizeCompany(item.vendor) || item.filename || 'Manual entry'}</button></td><td data-label="Date">{date(item.incurred_at)}</td><td data-label="Business type">{businessActivityLabel(item.business_activity)}</td><td data-label="Category">{item.category_label || category(item.category) || 'Not recorded'}</td><td data-label="Transaction"><span className={`receipt-transaction ${item.transaction_type === 'income' ? 'income' : 'expense'}`}>{item.transaction_type === 'income' ? 'Income' : 'Expense'}</span></td><td data-label="Subtotal" className="receipt-money">{item.business_subtotal == null ? 'Not recorded' : money({ ...item, amount: item.business_subtotal })}</td><td data-label="HST" className="receipt-money">{item.hst_amount == null ? 'Not recorded' : money({ ...item, amount: item.hst_amount })}</td><td data-label="Total" className="receipt-money receipt-total">{item.amount == null ? 'Not recorded' : money(item)}</td><td className="receipt-actions"><button type="button" className="button secondary receipt-view-button" onClick={() => setSelected(item)}>View</button>{can('RECEIPTS_DELETE') && <button type="button" className="receipt-delete-button" onClick={() => onDelete(item)} aria-label={`Delete ${normalizeCompany(item.vendor) || item.filename || 'Manual entry'}`}>Delete</button>}</td></tr>)}</tbody></table></div>}
     {pagination}
