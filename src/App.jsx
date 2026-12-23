@@ -6,11 +6,11 @@ import ReceiptsView from './ReceiptsView.jsx'
 import { BUSINESS_ACTIVITIES } from './businessActivities.js'
 import { validateSession } from './session.js'
 import { useCallback, useId, useEffect, useMemo, useRef, useState } from 'react'
-import { api } from './api.js'
+import { api, queueReceiptPreview } from './api.js'
 import VendingMachines from './VendingMachines.jsx'
 import GasVehicles from './GasVehicles.jsx'
 import ReceiptImage from './ReceiptImage.jsx'
-import { useReceiptActivity, useReceiptProgress } from './ReceiptProgress.jsx'
+import { mergePreviews, useReceiptActivity, useReceiptProgress } from './ReceiptProgress.jsx'
 import companyLogo from './assets/quintyne-realty-logo.svg'
 
 const NAV = [
@@ -364,11 +364,8 @@ function UploadForm({ type, onSave, onClose, onJobQueued, onBatch, backgroundJob
     setPreviewReady(false)
     setOcrMessage(remainingFiles.length ? 'Reading the first file. Check Pending Reviews for the others.' : 'Reading receipt and extracting details…')
 
-    const data = new FormData()
-    data.append('file', primaryFile)
-    data.append('document_type', type)
     try {
-      const queued = await api('/receipts/preview', { method: 'POST', body: data })
+      const queued = await queueReceiptPreview(primaryFile)
       if (onJobQueued) onJobQueued({ ...queued, documentType: type, file: primaryFile, filename: primaryFile.name })
       if (requestId !== previewRequest.current) return
       let job = queued
@@ -655,7 +652,7 @@ export default function App() {
       if (canFrom(bootstrap, 'RECEIPTS_CREATE')) {
         try {
           const savedJobs = await api('/receipts/preview-jobs')
-          setReceiptJobs(current => savedJobs.map(job => ({ ...job, file: current.find(item => item.job_id === job.job_id)?.file })))
+          setReceiptJobs(current => mergePreviews(current, savedJobs))
         } catch {
           dataUnavailable = true
         }
@@ -711,14 +708,27 @@ export default function App() {
     const selected = Array.from(selectedFiles || [])
     const files = selected.slice(0, limit)
     let queuedCount = 0; const failures = []
+    let blocked = false
+    const hold = (file, message) => {
+      failures.push(`${file.name}: ${message}`)
+      queueReceiptJob({ job_id: crypto.randomUUID(), file, filename: file.name, status: 'upload_failed', error: message })
+    }
     for (let index = 0; index < files.length; index += 3) {
+      if (blocked) {
+        for (const file of files.slice(index)) hold(file, 'Not sent because an earlier upload was blocked. Retry when ready.')
+        break
+      }
       await Promise.all(files.slice(index, index + 3).map(async file => {
-        const data = new FormData(); data.append('file', file); data.append('document_type', 'receipt')
         try {
-          const queued = await api('/receipts/preview', { method: 'POST', body: data })
+          const queued = await queueReceiptPreview(file)
           queueReceiptJob({ ...queued, documentType: 'receipt', file, filename: file.name, mime_type: file.type })
           queuedCount += 1
-        } catch (error) { failures.push(`${file.name}: ${error.message}`) }
+        } catch (error) {
+          if (error.status === 403) {
+            blocked = true
+            hold(file, error.message)
+          } else failures.push(`${file.name}: ${error.message}`)
+        }
       }))
     }
     if (queuedCount) flash(`${queuedCount} receipt${queuedCount > 1 ? 's' : ''} uploaded. OCR is running in the background.`)

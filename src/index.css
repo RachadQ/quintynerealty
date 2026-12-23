@@ -1498,3 +1498,11 @@ body:has(.receipt-reader[open]) { overflow: hidden }
 .stock-line .rfi-error{grid-column:1/-1}
 @media(max-width:900px){.stock-line{grid-template-columns:minmax(0,1fr);gap:10px}}
 @media(max-width:700px){.stock-review{padding:14px}.stock-review .stock-actions{gap:6px}.stock-review .button{padding-inline:10px}.stock-line{padding-bottom:6px}.stock-review .section-head{align-items:start}}
+
+.notice.error{overflow-wrap:anywhere;max-width:calc(100% - 32px)}
+.notice.error button{min-height:44px;min-width:44px}
+.receipt-previews .background-job.upload_failed{grid-template-columns:minmax(0,1fr) auto;background:#fff5f5;border-color:#f5cbd0}
+.receipt-previews .upload_failed .upload-retry{width:auto}
+.receipt-previews .upload_failed .button{min-height:44px}
+.receipt-previews .upload_failed [role=alert]{font-size:13px;color:#922639}
+@media(max-width:700px){.receipt-previews .background-job.upload_failed{grid-template-columns:minmax(0,1fr)}}

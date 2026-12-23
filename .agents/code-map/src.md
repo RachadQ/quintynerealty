@@ -4,10 +4,10 @@
 
 - L1 `apiOrigin`
 - L12 `API_URL`
-- L17 `getCsrfToken`
+- `getCsrfToken` coalesces same-account refreshes. `queueReceiptPreview` sends PDFs directly and images as multipart.
 - L31 `sanitizeExternalUrls`
 - L46 `sendUpload`
-- L65 `api`
+- `api` retries once only on explicit pre-handler CSRF_INVALID, never on permission or network errors.
 
 ## `src/App.jsx`
 
@@ -23,7 +23,7 @@
 - L152 `RoleForm`
 - L164 `CATEGORIES`
 - L169 `DropZone`
-- `startBackgroundReceipts` returns per-file errors for the upload dialog. `queueReceiptJob` updates Pending Reviews without replacing the active file.
+- `startBackgroundReceipts` pauses further batches on 403, keeps blocked files available for retry in this tab and returns per-file errors for the upload dialog. `queueReceiptJob` updates Pending Reviews without replacing the active file.
 - `UploadForm` uses ReceiptItems for manual entries, fresh uploads and pending reviews. CadConfirmation collects the posted CAD total. For itemized purchases cadPurchase uses the reviewed HST, rate and selected items. It shows the detected currency separately from corrections and submits reviewed items on confirmation.
 - L544 `App`
 - `App` synchronizes the collapsible `reportMenu` with the report switch. `Reports` shares year and business filters across Summary and Entries.
