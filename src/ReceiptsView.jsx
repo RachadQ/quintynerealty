@@ -306,7 +306,6 @@ export function ReceiptDetails({ onReceipts, item, canEdit, Modal, onClose, onRe
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     if (item.storage_provider === 'manual') return
-    if (item.web_url && !item.onedrive_pending && item.storage_provider !== 'onedrive') return undefined
     setPreviewError(false)
     setPreview('')
     let disposed = false, url = ''
@@ -341,6 +340,7 @@ export function ReceiptDetails({ onReceipts, item, canEdit, Modal, onClose, onRe
     finally { setBusy(false) }
   }
   const hasAttachment = item.storage_provider !== 'manual'
+  const isPdf = item.mime_type === 'application/pdf' || /\.pdf$/i.test(item.filename || '')
   return <Modal title="Receipt details" wide={hasAttachment} onClose={onClose}>
     <div className={`receipt-info receipt-details-layout ${hasAttachment ? 'has-preview' : ''}`}>
       <div className="receipt-details-fields">
@@ -419,7 +419,7 @@ export function ReceiptDetails({ onReceipts, item, canEdit, Modal, onClose, onRe
         {!hasAttachment && <p>Manual entry without an attachment.</p>}
       </div>
       {hasAttachment && <div className="receipt-info-preview">
-        {preview && !previewError ? item.mime_type === 'application/pdf' ? <ReceiptViewer key={preview} url={preview} pdf/> : <img alt={item.filename || item.vendor || 'Receipt preview'} src={preview} onError={() => setPreviewError(true)}/> :
+        {preview && !previewError ? <ReceiptViewer key={preview} url={preview} pdf={isPdf} inline/> :
           <p>{previewError ? 'Preview unavailable. Open the original receipt.' : item.web_url && !item.onedrive_pending && item.storage_provider !== 'onedrive' ? 'Open the original receipt to view this file.' : 'Loading preview…'}</p>}
         <a className="button secondary" href={item.web_url || `${API_URL}/receipts/${item.id}/file`} target="_blank" rel="noreferrer">Open original receipt</a>
       </div>}
