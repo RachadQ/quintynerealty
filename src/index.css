@@ -1772,3 +1772,21 @@ body:has(.receipt-reader[open]) { overflow: hidden }
   .mobile-reports #mobile-airbnb-links { width: min(230px, 90vw); right: 5% }
   .mobile-reports #mobile-airbnb-links button { min-height: 48px; font-size: 15px }
 }
+.room-type-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px }
+.room-type-actions .remove-type, .room-type-entry .remove-type { color: #a1263d }
+.room-type-entry .confirm-delete-type { background: #ae2540 }
+.cleaning.form .room-type-entry p { flex-basis: 100%; color: var(--ink); line-height: 1.5 }
+.room-type-entry [role=alert] { width: 100% }
+.room-type-field { display: flex; align-items: flex-end; gap: 8px }
+.room-type-field label { flex: 1; min-width: 0 }
+.room-type-field .type-pencil { flex: 0 0 48px; height: 48px; padding: 0; display: grid; place-items: center }
+.room-type-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.room-type-list .room-type-actions { margin: 0 }
+.room-type-list { padding: 0; margin: 10px 0; list-style: none; font-size: 14px }
+.room-type-list li { padding: 10px 0; border-top: 1px solid var(--line); justify-content: space-between }
+.room-type-list li strong { min-width: 0; overflow-wrap: anywhere }
+.room-type-list button { min-height: 44px; padding: 8px 12px }
+@media (max-width: 700px) {
+  .room-type-list .room-type-actions { flex: 1 0 100% }
+  .room-type-actions button { flex: 1; padding: 8px }
+}

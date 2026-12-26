@@ -186,7 +186,12 @@ photoAccept and isRoomPhoto allow JPG extensions and browser MIME aliases for ro
 ThumbnailCache holds at most 100 thumbnail requests for five minutes per account and permission set. useRoomImage releases object URLs and aborts closed full-size previews. sendRoomPhoto sends original bytes.
 
 ## src/RoomUploads.jsx
-App runs useRoomUploads for super admins across views. HouseEditor saves references to the owner-specific IndexedDB queue. RoomUploadStatus shows background progress, retry and discard. sendRoomPhoto also supports direct visit uploads.
+RoomUploadStatus shows background house and photo progress, retry and discard.
+
+## src/roomUploadQueue.js
+App runs useRoomUploads for super admins across views. enqueueHouse captures validated edits and files in an owner-specific IndexedDB job. deliver saves the house and replaces its queued draft with per-room uploads. sendRoomPhoto also supports direct visit uploads.
 
 ## src/InventoryRequests.jsx
 InventoryRequests lists pending and supplied items, scoped by Airbnb permissions. RequestForm submits house, room, item, quantity and notes. Super admins can mark items supplied.
+RoomTypePicker lets super admins edit or remove any option via the pencil beside the dropdown or Manage room types. Cleaning.changeType preserves stable built-in codes and register can restore retired defaults.
+Cleaning.jsx roomTypeSummary groups rooms by type on house cards and leaves checklist room labels intact.

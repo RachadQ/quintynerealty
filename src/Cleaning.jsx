@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { api } from './api'
 import { useRoomImage } from './roomPhoto'
-import { sendRoomPhoto } from './RoomUploads.jsx'
+import { sendRoomPhoto } from './roomUploadQueue'
 
 function visitTime(timestamp) {
   // MongoDB may return UTC timestamps without the timezone suffix.
@@ -155,73 +155,161 @@ function ReferencePhotoField({ photo, id, setPreview }) {
 }
 
 const builtInTypes = [['other', 'Other room'], ['bedroom', 'Bedroom'], ['washroom', 'Washroom']]
+const originalLabels = new Map(builtInTypes)
 
-function RoomTypePicker({ value, options, onSelect, register }) {
-  const [draft, setDraft] = useState(null)
+function roomTypeSummary(rooms, defaults) {
+  const counts = new Map()
+  for (const room of rooms) {
+    const kind = room.kind || 'other'
+    const label = originalLabels.has(kind) ? defaults[kind] || originalLabels.get(kind) : kind
+    counts.set(label, (counts.get(label) || 0) + 1)
+  }
+  return Array.from(counts, ([label, count]) => `${label} - ${count}`).join(' · ') || 'No rooms yet'
+}
+
+function RoomTypePicker({ value, options, onSelect, register, changeType }) {
+  const [mode, setMode] = useState('')
+  const [draft, setDraft] = useState('')
   const [saving, setSaving] = useState(false)
   const [problem, setProblem] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const select = React.useRef(null)
-  const name = draft?.trim().replace(/\s+/g, ' ')
-  function choose(kind) {
+  const name = draft.trim().replace(/\s+/g, ' ')
+  const [managing, setManaging] = useState(false)
+  const [target, setTarget] = useState(null)
+  const selected = options.find(([code]) => code === value)
+  const system = builtInTypes.some(([code]) => code === target?.[0])
+  const retired = builtInTypes.filter(([code]) => !options.some(([kind]) => kind === code))
+  const fallback = options.find(([code]) => code === 'other')?.[1] || 'No type'
+  const deleting = mode === 'delete'
+  const editing = mode === 'edit'
+
+  function begin(next, item = selected) {
+    setTarget(item)
+    setMode(next)
+    setDraft(next === 'edit' ? item[1] : '')
     setProblem('')
-    setDraft(null)
-    onSelect(kind)
-    select.current.focus()
+    setConfirmation('')
   }
-  async function add() {
-    if (!name || saving) return
+  async function commit() {
+    if (saving || (!deleting && !name)) return
     const key = name.toLowerCase()
     const existing = options.find(([kind, label]) => kind.toLowerCase() === key || label.toLowerCase() === key)
-    const kind = existing ? existing[0] : name
-    if (builtInTypes.some(([code]) => code === kind)) return choose(kind)
+    if (editing && existing && existing[0] !== target[0]) {
+      setProblem('That room type already exists.')
+      return
+    }
     setSaving(true)
     setProblem('')
     try {
-      const saved = await register(kind)
-      if (select.current) {
-        choose(saved)
+      if (mode === 'add') {
+        const saved = existing ? existing[0] : await register(name)
+        if (select.current) onSelect(saved)
         setConfirmation(saved + ' is available for all houses.')
+      } else {
+        await changeType(target[0], deleting ? null : name)
+        setConfirmation(deleting ? target[1] + ' removed from room types.' : 'Room type updated across all houses.')
       }
+      setMode('')
     } catch (error) {
       setProblem(error.message)
     } finally {
       setSaving(false)
     }
   }
+
+  function actions(item) {
+    return <div className="room-type-actions">
+      <button type="button" className="button secondary" disabled={saving} onClick={() => begin('edit', item)}>Edit type</button>
+      <button type="button" className="button secondary remove-type" disabled={saving} onClick={() => begin('delete', item)}>Delete type</button>
+    </div>
+  }
+
+  async function restore(code, label) {
+    setSaving(true)
+    setProblem('')
+    try {
+      await register(code)
+      setConfirmation(label + ' restored.')
+    } catch (error) {
+      setProblem(error.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return <>
+    <div className="room-type-field">
     <label>Room type
-      <select ref={select} disabled={saving} value={draft === null ? value : ''} onChange={event => {
-        setConfirmation('')
-        if (event.target.value) choose(event.target.value)
-        else setDraft('')
+      <select ref={select} disabled={saving} value={mode === 'add' ? '' : value} onChange={event => {
+        const kind = event.target.value
+        if (event.target.selectedOptions[0].dataset.manage) {
+          begin('')
+          setManaging(true)
+          return
+        }
+        setManaging(false)
+        begin(kind ? '' : 'add')
+        if (kind) onSelect(kind)
       }}>
+        {!options.some(([code]) => code === 'other') && <option value="other">No type</option>}
+        {!selected && value !== 'other' && <option disabled value={value}>{retired.find(([code]) => code === value)?.[1] || value} (removed)</option>}
         {options.map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
         <option value="">+ Add room type</option>
+        <option value=" " data-manage="true">Manage room types...</option>
       </select>
     </label>
+    {!mode && <button type="button" className="button secondary type-pencil" disabled={saving}
+      aria-label={managing ? 'Close room types' : selected ? 'Edit room type' : 'Manage room types'}
+      onClick={() => {
+        if (!managing && selected) begin('edit', selected)
+        else { setManaging(!managing); setProblem('') }
+      }}>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
+        <path d={managing ? 'M6 6l12 12M18 6L6 18' : 'M3 21l1-5L17 3a2.83 2.83 0 014 4L8 20zM14 6l4 4'}/>
+      </svg>
+    </button>}
+    </div>
+    {!mode && <>
+      {managing && <ul className="room-type-list" aria-label="Manage room types">
+        {options.map(item => <li key={item[0]}><strong>{item[1]}</strong>{actions(item)}</li>)}
+        {retired.map(([code, label]) => <li key={code}>
+          <span>{label} (removed)</span>
+          <button className="button secondary" type="button" disabled={saving} onClick={() => restore(code, label)}>Restore</button>
+        </li>)}
+      </ul>}
+      {problem && <span role="alert">{problem}</span>}
+    </>}
     {confirmation && <small role="status">{confirmation}</small>}
-    {draft !== null && <div className="room-type-entry">
-      <label>New room type
-        <input autoFocus required disabled={saving} maxLength={60} placeholder="Kitchen" value={draft}
-          onChange={event => { setDraft(event.target.value); setProblem('') }}
-          onKeyDown={event => {
-            if (event.nativeEvent.isComposing) return
-            if (event.key === 'Enter' || event.key === 'Escape') {
-              event.preventDefault()
-              if (event.key === 'Enter') add()
-              else choose(value)
-            }
-          }} />
-      </label>
-      <button type="button" className="button secondary" disabled={saving} onClick={() => choose(value)}>Cancel</button>
-      <button type="button" className="button" disabled={!name || saving} onClick={add}>{saving ? 'Saving type…' : 'Add type'}</button>
+    {mode && <div className="room-type-entry">
+      {deleting ? <p>Delete <strong>{target[1]}</strong> from room types? {system
+        ? 'It will no longer be offered for new rooms. Existing room links will stay in place.'
+        : 'Rooms using this type will switch to ' + fallback + '. Their photos and tasks will stay in place.'}</p> :
+        <label>{editing ? 'Rename room type' : 'New room type'}
+          <input autoFocus required disabled={saving} maxLength={60} placeholder="Kitchen" value={draft}
+            onChange={event => { setDraft(event.target.value); setProblem('') }}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing) return
+              if (event.key === 'Enter' || event.key === 'Escape') {
+                event.preventDefault()
+                if (event.key === 'Enter') commit()
+                else begin('')
+              }
+            }} />
+          {editing && <small>This changes the name in every house.</small>}
+        </label>}
+      {editing && <button type="button" className="button secondary remove-type" disabled={saving} onClick={() => begin('delete', target)}>Delete type</button>}
+      <button type="button" className="button secondary" disabled={saving} onClick={() => begin('')}>Cancel</button>
+      <button type="button" className={deleting ? 'button confirm-delete-type' : 'button'}
+        disabled={saving || (!deleting && !name) || (editing && name === target[1])} onClick={commit}>
+        {saving ? 'Saving...' : deleting ? 'Confirm delete' : editing ? 'Save type' : 'Add type'}
+      </button>
       {problem && <span role="alert">{problem}</span>}
     </div>}
   </>
 }
 
-function HouseEditor({ house, houses, roomTypes, register, save, busy, error }) {
+function HouseEditor({ house, houses, defaults, roomTypes, register, changeType, save, busy, error }) {
   const saved = house?.rooms || []
   const [rooms, setRooms] = useState(() => saved.map((_, i) => i))
   const [tasks, setTasks] = useState(() => [
@@ -242,25 +330,26 @@ function HouseEditor({ house, houses, roomTypes, register, save, busy, error }) 
   const [floors, setFloors] = useState(() => saved.map(room => room.floor))
   const [types, setTypes] = useState(() => saved.map(room => room.kind))
   const options = React.useMemo(() => {
-    const available = new Map(builtInTypes)
+    const available = new Map(builtInTypes.map(([code]) => [code, defaults[code]]).filter(([, label]) => label))
     for (const name of roomTypes) available.set(name, name)
     for (const item of houses) {
       for (const { kind } of item.rooms) {
-        if (kind && !available.has(kind)) available.set(kind, kind)
+        if (kind && !Object.hasOwn(defaults, kind) && !available.has(kind)) available.set(kind, kind)
       }
     }
     return [...available]
-  }, [roomTypes, houses])
+  }, [roomTypes, houses, defaults])
   const washrooms = rooms.filter(id => types[id] === 'washroom')
   function create(event) {
     event.preventDefault()
-    const unfinished = event.currentTarget.querySelector('.room-type-entry input')
+    const unfinished = event.currentTarget.querySelector('.room-type-entry')
     if (unfinished) {
       unfinished.closest('details').open = true
-      unfinished.focus()
-      unfinished.setCustomValidity('Choose Add type or Cancel before saving.')
-      unfinished.reportValidity()
-      unfinished.setCustomValidity('')
+      const field = unfinished.querySelector('input, button')
+      field.focus()
+      field.setCustomValidity('Finish or cancel the room type change before saving.')
+      field.reportValidity()
+      field.setCustomValidity('')
       return
     }
     const form = new FormData(event.currentTarget)
@@ -287,13 +376,18 @@ function HouseEditor({ house, houses, roomTypes, register, save, busy, error }) 
           onChange={e => setFloors({ ...floors, [id]: e.target.value })} />
       </label>
       <RoomTypePicker value={types[id] || 'other'} options={options} register={register}
+        changeType={async (previous, next) => {
+          const replacement = await changeType(previous, next)
+          setTypes(current => Object.fromEntries(Object.entries(current).map(([key, kind]) =>
+            [key, kind === previous ? replacement : kind])))
+        }}
         onSelect={kind => setTypes(current => ({ ...current, [id]: kind }))} />
       {types[id] === 'bedroom' && <label>Linked washroom (optional)
         <select name={'link' + id} defaultValue={saved[id]?.washroom ?? ''}>
           <option value="">None</option>
           {washrooms.map(w => <option key={w} value={w}>{roomLabel({ name: names[w] || 'Room ' + (rooms.indexOf(w) + 1), floor: floors[w] })}</option>)}
         </select>
-        {!washrooms.length && <small>Add a room with the Washroom type to link it here.</small>}
+        {!washrooms.length && <small>{defaults.washroom ? 'Add a room with the ' + defaults.washroom + ' type to link it here.' : 'Restore Washroom in Manage types to add a linked washroom.'}</small>}
       </label>}
       <TaskListEditor roomId={id} tasks={tasks} setTasks={setTasks} addTask={addTask} />
       {i >= saved.length && <button type="button" className="text-button" onClick={() => {
@@ -372,6 +466,7 @@ function Checklist({ house, visit, manage, save, busy, error, upload }) {
 }
 
 export default function Cleaning({ uploads, admin, submit, review, Modal }) {
+  const [defaults, setDefaults] = useState(() => Object.fromEntries(builtInTypes))
   const [roomTypes, setRoomTypes] = useState([])
   const [typeError, setTypeError] = useState('')
   const [houses, setHouses] = useState([])
@@ -386,17 +481,42 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
     if (!admin) return
     const controller = new AbortController()
     setTypeError('')
-    api('/cleaning/room-types', { signal: controller.signal, cache: 'no-store' })
-      .then(names => {
-        if (!controller.signal.aborted) setRoomTypes(current => [...new Set([...names, ...current])])
+    api('/cleaning/room-types?include_defaults=true', { signal: controller.signal, cache: 'no-store' })
+      .then(data => {
+        if (controller.signal.aborted) return
+        setRoomTypes(data.names || data)
+        setDefaults(data.defaults || Object.fromEntries(builtInTypes))
       })
       .catch(error => { if (!controller.signal.aborted) setTypeError(error.message) })
     return () => controller.abort()
   }, [admin, revision])
 
+  async function changeType(previous, next) {
+    const saved = await api('/cleaning/room-types?current=' + encodeURIComponent(previous), {
+      method: next ? 'PATCH' : 'DELETE',
+      body: next ? JSON.stringify({ name: next }) : undefined
+    })
+    if (Object.hasOwn(defaults, previous)) {
+      setDefaults(current => ({ ...current, [previous]: saved.label }))
+      return previous
+    }
+    setRoomTypes(current => {
+      const remaining = current.filter(name => name !== previous)
+      return next ? [...remaining, saved.name] : remaining
+    })
+    setHouses(list => list.map(item => ({
+      ...item, rooms: item.rooms.map(room => room.kind === previous ? { ...room, kind: saved.name } : room)
+    })))
+    return saved.name
+  }
+
   async function register(name) {
     const saved = await api('/cleaning/room-types', { method: 'POST', body: JSON.stringify({ name }) })
-    setRoomTypes(current => [...new Set([...current, saved.name])])
+    if (Object.hasOwn(defaults, saved.name)) {
+      setDefaults(current => ({ ...current, [saved.name]: saved.label }))
+    } else {
+      setRoomTypes(current => [...new Set([...current, saved.name])])
+    }
     return saved.name
   }
 
@@ -420,6 +540,12 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
   useEffect(() => {
     const done = uploads.completed
     if (!done) return
+    if (done.house) {
+      setHouses(list => list.some(item => item.id === done.house.id)
+        ? list.map(item => item.id === done.house.id ? done.house : item)
+        : [...list, done.house])
+      return
+    }
     function withPhoto(house) {
       if (house?.id !== done.houseId) return house
       return { ...house, rooms: house.rooms.map((room, i) => i === done.index ? { ...room, photo: done.photo } : room) }
@@ -463,25 +589,23 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
       setError('Name the house and each room. Add 1–50 tasks per room, up to 300 characters each.')
       return
     }
+    if (!house) {
+      try {
+        uploads.enqueueHouse(dialog.edit, body, files)
+        open(null)
+      } catch (e) {
+        setError(e.message)
+      }
+      return
+    }
     setBusy(true)
     setError('')
     try {
-      if (house) {
-        const visit = await api('/cleaning/houses/' + house.id + '/visits', {
-          method: 'POST', body: JSON.stringify(body)
-        })
-        if (review) setVisits([visit, ...visits].slice(0, 100))
-        setMessage('Checklist submitted for ' + house.name + '.')
-      } else {
-        const edit = dialog.edit
-        const result = await api('/cleaning/houses' + (edit ? '/' + edit.id : ''), {
-          method: edit ? 'PATCH' : 'POST',
-          body: JSON.stringify(edit ? { ...body, revision: edit.revision ?? 0 } : body)
-        })
-        setHouses(list => edit ? list.map(h => h.id === edit.id ? result : h) : [...list, result])
-        await uploads.enqueue(result, files)
-        setMessage(result.rooms.length ? 'House saved. Cleaners can now use this checklist.' : 'House saved. Choose Edit house to add rooms.')
-      }
+      const visit = await api('/cleaning/houses/' + house.id + '/visits', {
+        method: 'POST', body: JSON.stringify(body)
+      })
+      if (review) setVisits([visit, ...visits].slice(0, 100))
+      setMessage('Checklist submitted for ' + house.name + '.')
       setDialog(null)
     } catch (e) {
       setError(e.message)
@@ -490,6 +614,7 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
     }
   }
 
+  const savingHouses = new Set(uploads.jobs.filter(job => job.body).map(job => job.houseId))
   const visibleHouses = admin ? houses : houses.filter(h => h.rooms.length)
   return <section className="cleaning">
     <div className="clean-row">
@@ -504,10 +629,10 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
       <h3>House checklists</h3>
       {!busy && !error && !visibleHouses.length && <p>{admin ? 'No houses yet. Create a house to get started.' : 'No checklists are ready yet.'}</p>}
       {visibleHouses.map(house => <div className="clean-row" key={house.id}>
-        <div><strong>{house.name}</strong><p>{house.rooms.map(roomLabel).join(' · ') || 'No rooms yet'}</p></div>
-        {admin && <button className="button secondary" disabled={busy} onClick={() => open({ edit: house })}>Edit house</button>}
-        {admin && house.rooms.length > 0 && <button className="button secondary" disabled={busy} onClick={() => open({ house, manage: true })}>Room photos</button>}
-        {house.rooms.length > 0 && <button className="button" disabled={busy} onClick={() => open({ house })}>Start cleaning</button>}
+        <div><strong>{house.name}</strong><p>{roomTypeSummary(house.rooms, defaults)}</p></div>
+        {admin && <button className="button secondary" disabled={busy || savingHouses.has(house.id)} onClick={() => open({ edit: house })}>Edit house</button>}
+        {admin && house.rooms.length > 0 && <button className="button secondary" disabled={busy || savingHouses.has(house.id)} onClick={() => open({ house, manage: true })}>Room photos</button>}
+        {house.rooms.length > 0 && <button className="button" disabled={busy || savingHouses.has(house.id)} onClick={() => open({ house })}>Start cleaning</button>}
       </div>)}
     </article>}
     {review && <article className="panel">
@@ -523,7 +648,7 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
       })}
     </article>}
     {dialog && <Modal title={dialog.edit ? 'Edit house' : dialog.house?.name || 'New house'} onClose={() => !busy && open(null)}>
-      {dialog.house ? <Checklist upload={upload} {...dialog} save={save} busy={busy} error={error}/> : <HouseEditor house={dialog.edit} houses={houses} roomTypes={roomTypes} register={register} save={save} busy={busy} error={error}/>}
+      {dialog.house ? <Checklist upload={upload} {...dialog} save={save} busy={busy} error={error}/> : <HouseEditor defaults={defaults} house={dialog.edit} houses={houses} roomTypes={roomTypes} register={register} changeType={changeType} save={save} busy={busy} error={error}/>}
     </Modal>}
   </section>
 }
