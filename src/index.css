@@ -1723,6 +1723,11 @@ body:has(.receipt-reader[open]) { overflow: hidden }
 .cleaning.form .task-scope select { width: 100%; font-size: 16px }
 .room-tasks li input { min-height: 48px; scroll-margin-block: 90px }
 .room-tasks li .button { width: 44px; height: 48px; font-size: 20px }
+.task-items { grid-column: 1 / -1; margin: 6px 0 0 8px; padding-left: 12px; border-left: 2px solid var(--line) }
+.task-item { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 8px; align-items: end }
+.task-items .text-button { padding: 0; text-align: left; font-weight: 600 }
+.task-group { margin: 12px 0; padding: 8px 0 0 12px; border-left: 3px solid var(--line); overflow-wrap: anywhere }
+.task-group > small { display: block; margin: 4px 0 }
 .cleaning [role=alert] { color: #a93649; flex-basis: 100% }
 .cleaning.form footer strong { margin-right: auto; font-size: 14px }
 @media (max-width: 700px) {

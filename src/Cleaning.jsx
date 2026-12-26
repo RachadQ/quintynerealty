@@ -10,6 +10,42 @@ function visitTime(timestamp) {
   return new Date(utc).toLocaleString()
 }
 
+function savedTask({ text, items = [] }) {
+  const title = text.trim()
+  const steps = items.map(item => item.trim()).filter(Boolean)
+  return steps.length ? { title, items: steps } : title
+}
+
+function TaskItems({ items = [], change, title }) {
+  const focus = React.useRef(false)
+  const list = React.useRef(null)
+  useEffect(() => {
+    if (focus.current) list.current.querySelector('.task-item:last-of-type input')?.focus()
+    focus.current = false
+  }, [items.length])
+  function add() {
+    focus.current = true
+    change([...items, ''])
+  }
+  return <div className="task-items" ref={list}>
+    {items.map((item, i) => <div className="task-item" key={i}>
+      <label>Item {i + 1}
+        <input maxLength={300} value={item} placeholder="Enter a checklist item"
+          onChange={event => change(items.map((value, j) => i === j ? event.target.value : value))}
+          onKeyDown={event => {
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+            event.preventDefault()
+            if (i + 1 < items.length) list.current.querySelectorAll('input')[i + 1].focus()
+            else if (item.trim() && items.length < 50) add()
+          }}/>
+      </label>
+      <button type="button" className="button secondary" aria-label={'Remove item ' + (i + 1) + ' from ' + title}
+        onClick={() => change(items.filter((_, j) => i !== j))}>×</button>
+    </div>)}
+    {items.length < 50 && <button type="button" className="text-button" onClick={add}>+ Add checklist item</button>}
+  </div>
+}
+
 function TaskListEditor({ roomId, kind, label, tasks, setTasks, addTask }) {
   const rows = tasks.filter(task => task.roomId === null || task.roomId === roomId || task.kind === kind)
   function update(key, changes) {
@@ -36,6 +72,8 @@ function TaskListEditor({ roomId, kind, label, tasks, setTasks, addTask }) {
         <button type="button" className="button secondary"
           aria-label={row.roomId === null ? 'Remove task ' + (index + 1) + ' from all rooms' : 'Remove task ' + (index + 1)}
           onClick={() => setTasks(current => current.filter(task => task.key !== row.key))}>&times;</button>
+        <TaskItems items={row.items} title={row.text || 'task ' + (index + 1)}
+          change={items => update(row.key, { items })}/>
         <label className="task-scope">Applies to
           <select value={row.kind ? 'type' : row.roomId === null ? 'all' : 'room'}
             onChange={event => {
@@ -58,6 +96,11 @@ function TaskListEditor({ roomId, kind, label, tasks, setTasks, addTask }) {
 
 function checklistTasks(house, room) {
   return [...(house.shared_tasks || []), ...room.tasks]
+}
+
+function checklistSize(house) {
+  return house.rooms.reduce((sum, room) => sum + checklistTasks(house, room)
+    .reduce((count, task) => count + (task.items?.length || 1), 0), 0)
 }
 
 function roomLabel(room) {
@@ -355,7 +398,9 @@ function HouseEditor({ house, houses, defaults, roomTypes, register, changeType,
         ...room.tasks.slice(count).map(text => ({ roomId, text }))
       ]
     })
-  ].map((task, key) => ({ ...task, key })))
+  ].map(({ text, ...scope }, key) => typeof text === 'string'
+    ? { ...scope, key, text }
+    : { ...scope, key, text: text.title, items: text.items }))
   const nextTask = React.useRef(tasks.length)
   function addTask(roomId, focus = true) {
     const task = { roomId, text: '', key: nextTask.current++, focus: focus ? roomId : undefined }
@@ -404,10 +449,10 @@ function HouseEditor({ house, houses, defaults, roomTypes, register, changeType,
     }
     const form = new FormData(event.currentTarget)
     const taskNames = roomId => tasks.filter(task => task.roomId === roomId)
-      .map(task => task.text.trim()).filter(Boolean)
+      .map(savedTask).filter(Boolean)
     const data = rooms.map((id, i) => {
       const kind = types[id] || 'other'
-      const matching = tasks.filter(task => task.kind === kind).map(task => task.text.trim()).filter(Boolean)
+      const matching = tasks.filter(task => task.kind === kind).map(savedTask).filter(Boolean)
       return {
         kind,
         washroom: draftRooms[i].washroom,
@@ -445,7 +490,7 @@ function HouseEditor({ house, houses, defaults, roomTypes, register, changeType,
               if (task.kind !== previous) return [task]
               if (next) return [{ ...task, kind: replacement }]
               return rooms.filter(id => types[id] === previous).map(roomId =>
-                ({ roomId, text: task.text, key: task.key + '-' + roomId }))
+                ({ roomId, text: task.text, items: task.items, key: task.key + '-' + roomId }))
             }))
           }
           setTypes(current => Object.fromEntries(Object.entries(current).map(([key, kind]) =>
@@ -508,12 +553,53 @@ function PhotoUpload({ busy, manage, onUpload }) {
   </label>
 }
 
+function CleaningTeam({ house, start, busy, error }) {
+  const [people, setPeople] = useState(null)
+  const [problem, setProblem] = useState('')
+  useEffect(() => {
+    const controller = new AbortController()
+    api('/cleaning/cleaners', { signal: controller.signal, cache: 'no-store' })
+      .then(setPeople)
+      .catch(e => { if (!controller.signal.aborted) setProblem(e.message) })
+    return () => controller.abort()
+  }, [])
+  return <form className="form cleaning" onSubmit={event => {
+    event.preventDefault()
+    start(house, new FormData(event.currentTarget).getAll('cleaner'))
+  }}>
+    <strong>{house.name}</strong>
+    <p>You’re included. Select anyone working with you now, or leave the list empty to clean solo.</p>
+    <fieldset disabled={busy}>
+      <legend>Additional cleaners (optional)</legend>
+      {problem ? <p role="alert">{problem}</p> : !people ? <p role="status">Loading cleaners…</p>
+        : !people.length ? <p>No other cleaners available.</p>
+        : people.map(person => <label key={person.id} className="check">
+          <input type="checkbox" name="cleaner" value={person.id}/><span>{person.full_name}</span>
+        </label>)}
+    </fieldset>
+    <small>Everyone selected can update and submit this ticket. The team is fixed once cleaning starts.</small>
+    <footer>{error && <span role="alert">{error}</span>}
+      <button disabled={busy} className="button">{busy ? 'Starting…' : 'Begin cleaning'}</button>
+    </footer>
+  </form>
+}
+
 function Checklist({ house, visit, ticket, manage, save, busy, error, upload, toggle, close, savingTask }) {
   const record = visit || ticket
   const checked = record?.completed || []
   const active = record?.status === 'in_progress'
-  const total = house.rooms.reduce((n, room) => n + checklistTasks(house, room).length, 0)
+  const total = checklistSize(house)
+  const completed = new Set(checked)
+  const done = n => savingTask?.index === n ? savingTask.checked : !active || completed.has(n)
   let index = 0
+  function renderItem(text) {
+    const n = index++
+    return <label className="check" key={n}>
+      <input type="checkbox" disabled={!!visit || busy} checked={done(n)}
+        onChange={e => toggle(n, e.target.checked)} />
+      <span>{text}{record?.checked_at?.[n] && <small>Checked {visitTime(record.checked_at[n])}</small>}</span>
+    </label>
+  }
   return <div className="form cleaning">
     {active && <strong>Cleaning in progress · {record.cleaner}</strong>}
     {record?.started_at && <p>Started {visitTime(record.started_at)}</p>}
@@ -523,13 +609,13 @@ function Checklist({ house, visit, ticket, manage, save, busy, error, upload, to
       {record?.photos?.[i] && <RoomPhoto key={record.photos[i]} photo={record.photos[i]} label="Cleaning photo" />}
       {!visit && <PhotoUpload busy={busy} manage={manage} onUpload={file => upload(i, file, ticket?.id)} />}
       {!manage && checklistTasks(house, room).map(task => {
-        const n = index++
-        return <label className="check" key={n}>
-          <input type="checkbox" disabled={!!visit || busy}
-            checked={savingTask?.index === n ? savingTask.checked : !active || checked.includes(n)}
-            onChange={e => toggle(n, e.target.checked)} />
-          <span>{task}{record?.checked_at?.[n] && <small>Checked {visitTime(record.checked_at[n])}</small>}</span>
-        </label>
+        if (typeof task === 'string') return renderItem(task)
+        const count = task.items.filter((_, i) => done(index + i)).length
+        return <div className="task-group" key={index} role="group" aria-label={task.title}>
+          <strong>{task.title}</strong>
+          <small>{count === task.items.length ? '✓ Complete' : count + ' of ' + task.items.length + ' done'}</small>
+          {task.items.map(renderItem)}
+        </div>
       })}
     </RoomSection>)}
     {!visit && <footer>
@@ -605,7 +691,7 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
     const options = { signal: controller.signal }
     setBusy(true)
     setError('')
-    Promise.all([api('/cleaning/houses', options), review ? api('/cleaning/visits', options) : [],
+    Promise.all([api('/cleaning/houses', options), api('/cleaning/visits', { ...options, cache: 'no-store' }),
       api('/cleaning/progress', { ...options, cache: 'no-store' })])
       .then(([list, history, progress]) => {
         if (!controller.signal.aborted) {
@@ -648,11 +734,51 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
     open({ ticket, house: { ...ticket.checklist, id: ticket.house_id } })
   }
 
-  async function start(house) {
+  function finishTicket(visit, name) {
+    setVisits(list => [visit, ...list.filter(item => item.id !== visit.id)].slice(0, 100))
+    setTickets(list => list.filter(ticket => ticket.id !== visit.id))
+    setMessage('Checklist submitted for ' + name + '.')
+    setDialog(null)
+    setError('')
+  }
+
+  const teamTicket = dialog?.ticket?.team_size > 1 ? dialog.ticket.id : null
+  useEffect(() => {
+    if (!teamTicket || busy) return
+    const controller = new AbortController()
+    let timer
+    async function sync() {
+      try {
+        const current = await api('/cleaning/progress/' + teamTicket, {
+          signal: controller.signal, cache: 'no-store'
+        })
+        if (controller.signal.aborted) return
+        if (current.status === 'completed') return finishTicket(current, current.checklist.name)
+        setDialog(previous => previous?.ticket?.id === teamTicket ? { ...previous, ticket: current } : previous)
+        setTickets(list => list.map(item => item.id === teamTicket ? current : item))
+        setError(previous => previous.startsWith('Team sync failed.') ? '' : previous)
+      } catch (e) {
+        if (controller.signal.aborted) return
+        setError('Team sync failed. ' + e.message)
+      }
+      timer = setTimeout(sync, 8000)
+    }
+    timer = setTimeout(sync, 8000)
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [teamTicket, busy])
+
+  async function start(house, cleaners = []) {
     setBusy(true)
     setError('')
     try {
-      showTicket(await api('/cleaning/houses/' + house.id + '/start', { method: 'POST' }))
+      const existing = mine.get(house.id)
+      const current = existing
+        ? await api('/cleaning/progress/' + existing.id, { cache: 'no-store' })
+        : await api('/cleaning/houses/' + house.id + '/start', {
+          method: 'POST', body: JSON.stringify({ cleaners })
+        })
+      if (current.status === 'completed') finishTicket(current, house.name)
+      else showTicket(current)
     } catch (e) {
       setError(e.message)
     } finally {
@@ -702,6 +828,14 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
   async function save(body, files = []) {
     if (dialog.manage) return open(null)
     const house = dialog.house
+    if (!house && body.rooms.some(room => checklistTasks(body, room).some(task => task.items && !task.title))) {
+      setError('Give each task with checklist items a name.')
+      return
+    }
+    if (!house && checklistSize(body) > 2000) {
+      setError('A house can have up to 2,000 checkboxes across all rooms.')
+      return
+    }
     if (!house && (!body.name || body.rooms.some(room => {
       const items = checklistTasks(body, room)
       return !room.name || !items.length || items.length > 50 || items.some(t => t.length > 300)
@@ -724,10 +858,7 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
       const visit = await api('/cleaning/houses/' + house.id + '/visits', {
         method: 'POST', body: JSON.stringify(body)
       })
-      if (review) setVisits([visit, ...visits].slice(0, 100))
-      setTickets(list => list.filter(ticket => ticket.id !== visit.id))
-      setMessage('Checklist submitted for ' + house.name + '.')
-      setDialog(null)
+      finishTicket(visit, house.name)
     } catch (e) {
       setError(e.message)
     } finally {
@@ -756,7 +887,8 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
         </div>
         {admin && <button className="button secondary" disabled={busy || savingHouses.has(house.id)} onClick={() => open({ edit: house })}>Edit house</button>}
         {admin && house.rooms.length > 0 && <button className="button secondary" disabled={busy || savingHouses.has(house.id)} onClick={() => open({ house, manage: true })}>Room photos</button>}
-        {house.rooms.length > 0 && <button className="button" disabled={busy || savingHouses.has(house.id)} onClick={() => start(house)}>{mine.has(house.id) ? 'Resume cleaning' : 'Start cleaning'}</button>}
+        {house.rooms.length > 0 && <button className="button" disabled={busy || savingHouses.has(house.id)}
+          onClick={() => mine.has(house.id) ? start(house) : open({ team: house })}>{mine.has(house.id) ? 'Resume cleaning' : 'Start cleaning'}</button>}
       </div>)}
     </article>}
     {review && tickets.length > 0 && <article className="panel">
@@ -766,9 +898,9 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
         <button className="button secondary" disabled={busy} onClick={() => open({ house: ticket.checklist, visit: ticket })}>View progress</button>
       </div>)}
     </article>}
-    {review && <article className="panel">
-      <h3>Completed cleanings</h3>
-      <p>Latest 100 submissions across all houses</p>
+    {(review || submit) && <article className="panel">
+      <h3>{review ? 'Completed cleanings' : 'My completed cleanings'}</h3>
+      {review && <p>Latest 100 submissions across all houses</p>}
       {!busy && !error && !visits.length && <p>No checklists submitted yet.</p>}
       {visits.map(visit => {
         const house = visit.checklist || houses.find(h => h.id === visit.house_id)
@@ -778,7 +910,10 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
         </div>
       })}
     </article>}
-    {dialog && <Modal title={dialog.edit ? 'Edit house' : dialog.house?.name || 'New house'} onClose={() => !busy && open(null)}>
+    {dialog?.team && <Modal title="Who’s cleaning?" onClose={() => !busy && open(null)}>
+      <CleaningTeam house={dialog.team} start={start} busy={busy} error={error}/>
+    </Modal>}
+    {dialog && !dialog.team && <Modal title={dialog.edit ? 'Edit house' : dialog.house?.name || 'New house'} onClose={() => !busy && open(null)}>
       {dialog.house ? <Checklist upload={upload} {...dialog} save={save} busy={busy} error={error}
         savingTask={savingTask} toggle={toggle} close={() => open(null)}/> : <HouseEditor defaults={defaults} house={dialog.edit} houses={houses} roomTypes={roomTypes} register={register} changeType={changeType} save={save} busy={busy} error={error}/>}
     </Modal>}
