@@ -150,6 +150,12 @@ export function useRoomUploads(owner) {
     return () => controller.abort()
   }, [active, owner])
 
+  useEffect(() => {
+    if (!finished || jobs.length) return
+    const timer = setTimeout(() => setFinished(false), 3000)
+    return () => clearTimeout(timer)
+  }, [finished, jobs.length, completed])
+
   function retry(job) {
     setJobs(current => current.map(item => item.id === job.id ? { ...item, error: '', offline: false } : item))
   }

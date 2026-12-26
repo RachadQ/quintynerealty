@@ -10,8 +10,8 @@ function visitTime(timestamp) {
   return new Date(utc).toLocaleString()
 }
 
-function TaskListEditor({ roomId, tasks, setTasks, addTask }) {
-  const rows = tasks.filter(task => task.roomId === null || task.roomId === roomId)
+function TaskListEditor({ roomId, kind, label, tasks, setTasks, addTask }) {
+  const rows = tasks.filter(task => task.roomId === null || task.roomId === roomId || task.kind === kind)
   function update(key, changes) {
     setTasks(current => current.map(task => task.key === key ? { ...task, ...changes } : task))
   }
@@ -37,13 +37,19 @@ function TaskListEditor({ roomId, tasks, setTasks, addTask }) {
           aria-label={row.roomId === null ? 'Remove task ' + (index + 1) + ' from all rooms' : 'Remove task ' + (index + 1)}
           onClick={() => setTasks(current => current.filter(task => task.key !== row.key))}>&times;</button>
         <label className="task-scope">Applies to
-          <select value={row.roomId === null ? 'all' : 'room'}
-            onChange={event => update(row.key, { roomId: event.target.value === 'all' ? null : roomId })}>
+          <select value={row.kind ? 'type' : row.roomId === null ? 'all' : 'room'}
+            onChange={event => {
+              const scope = event.target.value
+              update(row.key, { roomId: scope === 'all' ? null : scope === 'room' ? roomId : undefined,
+                kind: scope === 'type' ? kind : undefined })
+            }}>
             <option value="room">This room only</option>
+            <option value="type">All rooms of type: {label}</option>
             <option value="all">All rooms in this house</option>
           </select>
         </label>
         {row.roomId === null && <small>Editing or removing this task affects every room.</small>}
+        {row.kind && <small>Editing or removing this task affects all rooms of this type in this house.</small>}
       </li>)}
     </ol>
     {rows.length < 50 && <button type="button" className="button secondary" onClick={() => addTask(roomId)}>+ Add task</button>}
@@ -58,15 +64,22 @@ function roomLabel(room) {
   return room?.floor ? `${room.name} (${room.floor})` : room?.name
 }
 
-function RoomSection({ title, floor, photo, editorId, resetPhoto, removePhoto, busy, children }) {
+function linkedRooms(rooms, index) {
+  const target = rooms[index].washroom
+  if (target != null && rooms[target]) return <small>Linked washroom · {roomLabel(rooms[target])}</small>
+  return rooms.map((room, i) => room.washroom === index &&
+    <small key={i}>Linked bedroom · {roomLabel(room)}</small>)
+}
+
+function RoomSection({ title, floor, links, photo, editorId, resetPhoto, removePhoto, busy, children }) {
   const [preview, setPreview] = useState('')
   const [expanded, setExpanded] = useState(false)
   const thumbnail = useRoomImage(photo, true)
-  const full = useRoomImage((editorId != null ? thumbnail.url : expanded) && !preview ? photo : null)
+  const full = useRoomImage((editorId != null ? thumbnail.url || thumbnail.error : expanded) && !preview ? photo : null)
   const image = preview || thumbnail.url
   return <details className="room-section" onToggle={event => setExpanded(event.currentTarget.open)} onInvalid={event => { event.currentTarget.open = true }}>
     <summary>
-      <span className="room-title">{title}{floor && <small>{floor}</small>}</span>
+      <span className="room-title">{title}{floor && <small>{floor}</small>}{links}</span>
       {image ? <img src={image} alt="" /> : <span className="room-placeholder">
         {photo ? thumbnail.error ? 'Unavailable' : 'Loading…' : 'No photo'}
       </span>}
@@ -334,7 +347,14 @@ function HouseEditor({ house, houses, defaults, roomTypes, register, changeType,
   const [photoResets, setPhotoResets] = useState({})
   const [tasks, setTasks] = useState(() => [
     ...(house?.shared_tasks || []).map(text => ({ roomId: null, text })),
-    ...saved.flatMap((room, roomId) => room.tasks.map(text => ({ roomId, text })))
+    ...saved.flatMap((room, roomId) => {
+      const count = room.type_task_count || 0
+      const first = saved.findIndex(item => item.kind === room.kind) === roomId
+      return [
+        ...(first ? room.tasks.slice(0, count).map(text => ({ kind: room.kind, text })) : []),
+        ...room.tasks.slice(count).map(text => ({ roomId, text }))
+      ]
+    })
   ].map((task, key) => ({ ...task, key })))
   const nextTask = React.useRef(tasks.length)
   function addTask(roomId, focus = true) {
@@ -360,6 +380,16 @@ function HouseEditor({ house, houses, defaults, roomTypes, register, changeType,
     return [...available]
   }, [roomTypes, houses, defaults])
   const washrooms = rooms.filter(id => types[id] === 'washroom')
+  const [links, setLinks] = useState(() => saved.map(room => room.washroom))
+  function clearLinks(id) {
+    setLinks(current => Object.fromEntries(Object.entries(current)
+      .filter(([key, target]) => Number(key) !== id && target !== id)))
+  }
+  const draftRooms = rooms.map((id, i) => ({
+    name: names[id]?.trim() || 'Room ' + (i + 1),
+    floor: floors[id]?.trim(),
+    washroom: types[id] === 'bedroom' && washrooms.includes(links[id]) ? rooms.indexOf(links[id]) : null
+  }))
   function create(event) {
     event.preventDefault()
     const unfinished = event.currentTarget.querySelector('.room-type-entry')
@@ -375,13 +405,18 @@ function HouseEditor({ house, houses, defaults, roomTypes, register, changeType,
     const form = new FormData(event.currentTarget)
     const taskNames = roomId => tasks.filter(task => task.roomId === roomId)
       .map(task => task.text.trim()).filter(Boolean)
-    const data = rooms.map(id => ({
-      kind: types[id] || 'other',
-      washroom: form.get('link' + id) ? rooms.indexOf(Number(form.get('link' + id))) : null,
-      name: form.get('room' + id).trim(),
-      floor: floors[id]?.trim() || '',
-      tasks: taskNames(id)
-    }))
+    const data = rooms.map((id, i) => {
+      const kind = types[id] || 'other'
+      const matching = tasks.filter(task => task.kind === kind).map(task => task.text.trim()).filter(Boolean)
+      return {
+        kind,
+        washroom: draftRooms[i].washroom,
+        name: form.get('room' + id).trim(),
+        floor: floors[id]?.trim() || '',
+        type_task_count: matching.length,
+        tasks: [...matching, ...taskNames(id)]
+      }
+    })
     const files = rooms.map(id => event.currentTarget.elements.namedItem('reference' + id).files[0])
     const body = { name: form.get('house').trim(), rooms: data, shared_tasks: rooms.length ? taskNames(null) : [] }
     if (house) body.removed_photos = [...removedPhotos]
@@ -395,7 +430,7 @@ function HouseEditor({ house, houses, defaults, roomTypes, register, changeType,
         if (saved[id]?.photo) setRemovedPhotos(current => new Set(current).add(id))
         setPhotoResets(current => ({ ...current, [id]: (current[id] || 0) + 1 }))
       }}
-      title={names[id]?.trim() || 'Room ' + (i + 1)} floor={floors[id]}
+      title={draftRooms[i].name} floor={draftRooms[i].floor} links={linkedRooms(draftRooms, i)}
       photo={removedPhotos.has(id) ? null : saved[id]?.photo}>
       <label>Room name<input required name={'room' + id} defaultValue={saved[id]?.name} maxLength={120} placeholder="Kitchen" onChange={e => setNames({ ...names, [id]: e.target.value })} /></label>
       <label>Floor (optional)
@@ -405,20 +440,37 @@ function HouseEditor({ house, houses, defaults, roomTypes, register, changeType,
       <RoomTypePicker value={types[id] || 'other'} options={options} register={register}
         changeType={async (previous, next) => {
           const replacement = await changeType(previous, next)
+          if (replacement !== previous) {
+            setTasks(current => current.flatMap(task => {
+              if (task.kind !== previous) return [task]
+              if (next) return [{ ...task, kind: replacement }]
+              return rooms.filter(id => types[id] === previous).map(roomId =>
+                ({ roomId, text: task.text, key: task.key + '-' + roomId }))
+            }))
+          }
           setTypes(current => Object.fromEntries(Object.entries(current).map(([key, kind]) =>
             [key, kind === previous ? replacement : kind])))
         }}
-        onSelect={kind => setTypes(current => ({ ...current, [id]: kind }))} />
+        onSelect={kind => {
+          if (types[id] !== kind) clearLinks(id)
+          setTypes(current => ({ ...current, [id]: kind }))
+        }} />
       {types[id] === 'bedroom' && <label>Linked washroom (optional)
-        <select name={'link' + id} defaultValue={saved[id]?.washroom ?? ''}>
+        <select name={'link' + id} value={links[id] ?? ''} onChange={event => {
+          const value = event.target.value
+          setLinks(current => ({ ...current, [id]: value === '' ? null : Number(value) }))
+        }}>
           <option value="">None</option>
           {washrooms.map(w => <option key={w} value={w}>{roomLabel({ name: names[w] || 'Room ' + (rooms.indexOf(w) + 1), floor: floors[w] })}</option>)}
         </select>
         {!washrooms.length && <small>{defaults.washroom ? 'Add a room with the ' + defaults.washroom + ' type to link it here.' : 'Restore Washroom in Manage types to add a linked washroom.'}</small>}
       </label>}
-      <TaskListEditor roomId={id} tasks={tasks} setTasks={setTasks} addTask={addTask} />
+      <TaskListEditor roomId={id} kind={types[id] || 'other'}
+        label={options.find(([code]) => code === (types[id] || 'other'))?.[1] || originalLabels.get(types[id]) || 'Other room'}
+        tasks={tasks} setTasks={setTasks} addTask={addTask} />
       {i >= saved.length && <button type="button" className="text-button" onClick={() => {
         setRooms(rooms.filter(r => r !== id))
+        clearLinks(id)
         setTasks(current => current.filter(task => task.roomId !== id && rooms.length > 1))
         setTypes({ ...types, [id]: undefined })
         setNames({ ...names, [id]: '' })
@@ -464,9 +516,8 @@ function Checklist({ house, visit, manage, save, busy, error, upload }) {
   let index = 0
   return <div className="form cleaning">
     {visit && <strong>Completed by {visit.cleaner} · {visitTime(visit.submitted_at)}</strong>}
-    {house.rooms.map((room, i) => <RoomSection key={i} title={room.name} floor={room.floor} photo={room.photo} busy={busy}>
-      {room.washroom != null && <p>Linked washroom · {roomLabel(house.rooms[room.washroom])}</p>}
-      {house.rooms.map((other, j) => other.washroom === i && <p key={j}>Linked bedroom · {roomLabel(other)}</p>)}
+    {house.rooms.map((room, i) => <RoomSection key={i} title={room.name} floor={room.floor}
+      links={linkedRooms(house.rooms, i)} photo={room.photo} busy={busy}>
       {visit?.photos?.[i] && <RoomPhoto photo={visit.photos[i]} label="Cleaning photo" />}
       {photos[i] && <RoomPhoto key={photos[i]} photo={photos[i]} label="Uploaded cleaning photo" />}
       {!visit && <PhotoUpload busy={busy} manage={manage} onUpload={async file => {
@@ -532,7 +583,8 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
       return next ? [...remaining, saved.name] : remaining
     })
     setHouses(list => list.map(item => ({
-      ...item, rooms: item.rooms.map(room => room.kind === previous ? { ...room, kind: saved.name } : room)
+      ...item, rooms: item.rooms.map(room => room.kind === previous
+        ? { ...room, kind: saved.name, type_task_count: next ? room.type_task_count : 0 } : room)
     })))
     return saved.name
   }

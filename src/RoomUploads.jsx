@@ -2,9 +2,8 @@ import React from 'react'
 
 export function RoomUploadStatus({ uploads }) {
   const { active, jobs, warning, remove, retry } = uploads
-  if (!jobs.length) return uploads.finished ? <div className="room-upload-status clean-row panel">
-    <div role="status">{uploads.completed?.house ? 'House saved.' : 'Room photos uploaded to OneDrive.'}</div>
-    <button className="button secondary" onClick={uploads.dismiss}>Dismiss</button>
+  if (!jobs.length) return uploads.finished ? <div className="room-save-toast" role="status">
+    {uploads.completed?.house ? 'House saved.' : 'Room photos uploaded to OneDrive.'}
   </div> : null
   return <section className="room-upload-status panel" aria-label="Airbnb background saves">
     {active && <div role="status">{active.body ? 'Saving house' : 'Uploading room photo'} ({jobs.filter(job => !job.error).length} remaining) · {active.label}</div>}

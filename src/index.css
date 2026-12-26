@@ -1756,7 +1756,7 @@ body:has(.receipt-reader[open]) { overflow: hidden }
 .room-section[open] > summary::before { transform: rotate(45deg) }
 .room-section > summary:focus-visible { outline: 3px solid var(--violet) }
 .room-title { font-size: 16px; font-weight: 700; color: var(--ink); overflow-wrap: anywhere }
-.room-title small { font-size: 13px }
+.room-title small { display: block; font-size: 13px; line-height: 1.4 }
 .cleaning.form .room-section summary img, .room-placeholder {
   width: 68px; height: 56px; margin: 0; border-radius: 8px; object-fit: cover
 }
@@ -1771,6 +1771,15 @@ body:has(.receipt-reader[open]) { overflow: hidden }
   font-size: 28px; line-height: 1; cursor: pointer
 }
 .room-photo-remove:focus-visible { outline: 3px solid var(--violet); outline-offset: 2px }
+.room-save-toast {
+  position: fixed; z-index: 26; bottom: 24px; left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: calc(100% - 32px); pointer-events: none;
+  padding: 12px 18px; border-radius: 12px; background: var(--ink); color: white;
+  box-shadow: 0 5px 18px #17213a26; font-size: 14px; text-align: center;
+}
+@media (max-width: 700px) {
+  .room-save-toast { bottom: calc(84px + env(safe-area-inset-bottom)) }
+}
 .room-upload-status { margin-bottom: 16px; overflow-wrap: anywhere; font-size: 14px }
 .room-upload-status .button { min-height: 44px }
 .room-upload-status [role=alert] { color: #a93649 }

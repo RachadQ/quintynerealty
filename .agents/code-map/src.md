@@ -173,13 +173,13 @@ useReceiptActivity checks for changes across devices and mergePreviews retains l
 App sectionMenu exposes Airbnb in desktop and bottom navigation with Cleaning and Inventory requests. Overview moves to More when needed. Cleaning loads houses and completed visits. HouseEditor creates room templates for super admins. Checklist submits with CLEANING_SUBMIT or displays completed visits with CLEANING_REVIEW.
 HouseEditor links bedrooms to washrooms by room index. PhotoUpload sends room references or visit photos to OneDrive. RoomPhoto loads protected images on demand.
 HouseEditor saves name-only houses and preloads saved rooms for PATCH edits. Cleaning hides empty houses from cleaners and uses visit checklist snapshots for history.
-TaskListEditor sets scope per task. HouseEditor stores shared_tasks and individual room tasks separately. checklistTasks combines both per room for completion and review.
+TaskListEditor supports room, room type and house scopes. HouseEditor stores type tasks first in each matching room and restores their scope via type_task_count. HouseEditor stores shared_tasks and individual room tasks separately. checklistTasks combines both per room for completion and review.
 HouseEditor records optional floor labels. roomLabel includes the floor in room lists, linked rooms and checklists.
 roomTypeSummary displays counts by room type with distinct separators in the house list.
 ReferencePhotoField previews a file for each room in HouseEditor. Edit-house image previews preload originals after their thumbnails, and the X control clears saved or selected room photos. sendRoomPhoto uploads each selection after house persistence, retaining pending files on partial failure.
 RoomTypePicker registers custom types immediately via POST /cleaning/room-types. Cleaning loads shared names on refresh and HouseEditor also includes types from existing rooms.
 ReferencePhotoField starts each room above its name, showing the selected preview or the saved RoomPhoto opened by default.
-RoomSection starts collapsed in HouseEditor and Checklist. useRoomImage loads protected thumbnails first, then preloads originals for edit-house rooms; checklist originals load when expanded. ReferencePhotoField updates the thumbnail while editing.
+RoomSection starts collapsed in HouseEditor and Checklist. linkedRooms shows both directions of bedroom and washroom links with floors in the summary. useRoomImage loads protected thumbnails first, then preloads originals for edit-house rooms; checklist originals load when expanded. ReferencePhotoField updates the thumbnail while editing.
 ReferencePhotoField accepts one dropped or picked JPEG, PNG or WebP per room through the same native input.
 photoAccept and isRoomPhoto allow JPG extensions and browser MIME aliases for room photos. The API verifies image bytes.
 
@@ -187,7 +187,7 @@ photoAccept and isRoomPhoto allow JPG extensions and browser MIME aliases for ro
 ThumbnailCache holds at most 100 thumbnail requests for five minutes per account and permission set. useRoomImage releases object URLs and aborts closed full-size previews. sendRoomPhoto sends original bytes.
 
 ## src/RoomUploads.jsx
-RoomUploadStatus shows background house and photo progress, retry and discard.
+RoomUploadStatus shows background house and photo progress, retry and discard. Successful saves show a three-second toast timed by useRoomUploads.
 
 ## src/roomUploadQueue.js
 App runs useRoomUploads for super admins across views. enqueueHouse captures validated edits and files in an owner-specific IndexedDB job. deliver saves the house and replaces its queued draft with per-room uploads. sendRoomPhoto also supports direct visit uploads.
