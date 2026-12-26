@@ -6,6 +6,8 @@ import { CadConfirmation } from './CadCharge'
 import ReceiptsView from './ReceiptsView.jsx'
 import { BusinessTypes, BusinessTypeField, useBusinessTypes } from './BusinessTypes'
 import { validateSession } from './session.js'
+import { useLiveQuery } from './liveUpdates'
+import { releaseView, useRelease } from './useRelease'
 import { useCallback, useId, useEffect, useMemo, useRef, useState } from 'react'
 import { api, queueReceiptPreview } from './api.js'
 import VendingMachines from './VendingMachines.jsx'
@@ -655,6 +657,17 @@ export default function App() {
     session?.user?.id, session?.user?.is_super_admin, can('CLEANING_SUBMIT'), can('CLEANING_REVIEW')
   ])
   const roomUploads = useRoomUploads(session?.user?.is_super_admin ? session.user.id : null)
+  useRelease(session?.user?.id, view, loading || !!modal || !!roomUploads.jobs.length ||
+    receiptJobs.some(job => job.file || !['completed', 'failed'].includes(job.status)))
+  const live = !!session && !modal && !loading
+  useLiveQuery('/configuration/users', setUsers, live && can('CONFIG_USERS_READ') && ['users', 'overview'].includes(view))
+  useLiveQuery('/configuration/roles', setRoles, live && can('CONFIG_ROLES_READ') && ['roles', 'users', 'overview'].includes(view))
+  useLiveQuery('/audit-logs?limit=100', setLogs, live && can('AUDIT_LOG_READ') && ['audit', 'overview'].includes(view))
+  useLiveQuery('/vehicles', rows => setVehicles(old => JSON.stringify(old) === JSON.stringify(rows) ? old : rows),
+    live && can('RECEIPTS_READ') && ['gas', 'receipts'].includes(view))
+  const summaryPath = `/receipts/reports/summary?year=${reportYear}${reportActivity ? `&business_activity=${encodeURIComponent(reportActivity)}` : ''}`
+  useLiveQuery(summaryPath, result => { setSummary(result); setReportError('') },
+    live && view === 'reports' && can('RECEIPTS_READ_ALL'))
   useReceiptProgress(receiptJobs, setReceiptJobs)
   useReceiptActivity(session, can('RECEIPTS_READ'), can('RECEIPTS_CREATE'), receiptJobs, setReceiptJobs, receipts, setReceipts)
   const load = useCallback(async (silent = false, afterGoogleLogin = false) => {
@@ -662,6 +675,11 @@ export default function App() {
     try {
       const bootstrap = validateSession(await api('/auth/bootstrap'))
       setSession(bootstrap)
+      const previous = releaseView(bootstrap.user.id)
+      if (airbnbPages.some(([id]) => id === previous) ? hasCleaning(bootstrap)
+        : NAV.some(([id]) => id === previous) && (previous === 'overview' || canFrom(bootstrap, viewPermissions[previous] || 'RECEIPTS_READ'))) {
+        setView(previous)
+      }
       if (afterGoogleLogin || !canFrom(bootstrap, 'RECEIPTS_READ_ALL')) {
         setSummary(null)
         setOpenMenu(null)
@@ -718,21 +736,21 @@ export default function App() {
     if (view === 'reports' && canFrom(session, 'RECEIPTS_READ_ALL')) {
       setSummary(null)
       setReportError('')
-      api(`/receipts/reports/summary?year=${reportYear}${reportActivity ? `&business_activity=${encodeURIComponent(reportActivity)}` : ''}`)
+      api(summaryPath)
         .then(result => { if (!cancelled) setSummary(result) })
         .catch(error => { if (!cancelled) setReportError(error.message) })
     }
-    if ((view === 'users' || view === 'overview') && canFrom(session, 'CONFIG_USERS_READ') && !users.length) {
-      api('/configuration/users').then(setUsers).catch(() => {})
+    if ((view === 'users' || view === 'overview') && canFrom(session, 'CONFIG_USERS_READ')) {
+      api('/configuration/users').then(rows => { if (!cancelled) setUsers(rows) }).catch(() => {})
     }
-    if ((view === 'roles' || view === 'users' || view === 'overview') && canFrom(session, 'CONFIG_ROLES_READ') && !roles.length) {
-      api('/configuration/roles').then(setRoles).catch(() => {})
+    if ((view === 'roles' || view === 'users' || view === 'overview') && canFrom(session, 'CONFIG_ROLES_READ')) {
+      api('/configuration/roles').then(rows => { if (!cancelled) setRoles(rows) }).catch(() => {})
     }
-    if ((view === 'audit' || view === 'overview') && canFrom(session, 'AUDIT_LOG_READ') && !logs.length) {
-      api('/audit-logs?limit=100').then(setLogs).catch(() => {})
+    if ((view === 'audit' || view === 'overview') && canFrom(session, 'AUDIT_LOG_READ')) {
+      api('/audit-logs?limit=100').then(rows => { if (!cancelled) setLogs(rows) }).catch(() => {})
     }
     return () => { cancelled = true }
-  }, [view, session, reportYear, reportActivity, reportRevision, users.length, roles.length, logs.length])
+  }, [view, session, summaryPath, reportRevision])
 
   useEffect(() => { load() }, [load])
   useEffect(() => { if (!session) return; const timer = setInterval(() => api('/auth/heartbeat', { method: 'POST' }).catch(() => setSession(null)), 10 * 60 * 1000); return () => clearInterval(timer) }, [session])

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
+import { useLiveQuery } from './liveUpdates'
 import { useBusinessTypes } from './BusinessTypes'
 import { ReceiptDetails } from './ReceiptsView'
 
@@ -17,18 +18,21 @@ export default function ReportEntries({ year, activity, canEdit, Modal, categori
   const [page, setPage] = useState(1)
   const [size, setSize] = useState(10)
   const listStart = useRef(null)
+  const params = new URLSearchParams()
+  if (year !== 'all') params.set('year', year)
+  if (activity) params.set('business_activity', activity)
+  const path = '/receipts?' + params
+  const reportRows = items => items.filter(item =>
+    item.document_type === 'receipt' && (!item.currency || item.currency === 'CAD'))
+  useLiveQuery(path, items => setRows(reportRows(items)), !!rows && !selected)
 
   useEffect(() => {
     const controller = new AbortController()
-    const params = new URLSearchParams()
-    if (year !== 'all') params.set('year', year)
-    if (activity) params.set('business_activity', activity)
     setError('')
     setRows(null)
-    api('/receipts?' + params, { signal: controller.signal, cache: 'no-store' })
+    api(path, { signal: controller.signal, cache: 'no-store' })
       .then(items => {
-        if (!controller.signal.aborted) setRows(items.filter(item =>
-          item.document_type === 'receipt' && (!item.currency || item.currency === 'CAD')))
+        if (!controller.signal.aborted) setRows(reportRows(items))
       })
       .catch(err => { if (!controller.signal.aborted) setError(err.message) })
     return () => controller.abort()

@@ -1,5 +1,6 @@
 ﻿import React, { useEffect, useState } from 'react'
 import { api } from './api'
+import { useLiveQuery } from './liveUpdates'
 
 const endpoint = '/airbnb/inventory-requests'
 
@@ -48,6 +49,8 @@ export default function InventoryRequests({ admin, submit, review, Modal }) {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [revision, refresh] = useState(0)
+  useLiveQuery(endpoint, setRequests, !editing && !busy)
+  useLiveQuery('/cleaning/houses', setHouses, submit && !editing && !busy)
 
   useEffect(() => {
     const controller = new AbortController()

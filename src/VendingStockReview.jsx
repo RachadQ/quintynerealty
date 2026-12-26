@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
+import { useLiveQuery } from './liveUpdates'
 import { money } from './vendingPricing'
 
 const endpoint = '/vending-machines/stock-review'
@@ -98,6 +99,11 @@ export default function VendingStockReview({ onPrice }) {
   const [error, setError] = useState('')
   const [last, setLast] = useState(null)
   const start = useRef(null)
+  useLiveQuery(endpoint, data => {
+    setRows(data)
+    const count = data.filter(line => line.state === view).length
+    setPage(current => Math.min(current, Math.max(0, Math.ceil(count / pageSize) - 1)))
+  }, !!rows)
   useEffect(() => {
     const controller = new AbortController()
     setRows(null); setError(''); setLast(null)

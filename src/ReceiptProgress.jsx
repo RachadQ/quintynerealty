@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from './api.js'
+import { updates } from './changeEvents'
 
 const labels = {
   waiting: 'Waiting to upload',
@@ -142,12 +143,21 @@ export function useReceiptActivity(session, canRead, canCreate, jobs, setJobs, r
         pending = false
       }
     }
+    let queued
+    function afterSave(event) {
+      if (event.detail !== 'receipts') return
+      clearTimeout(queued)
+      queued = setTimeout(refresh, 350)
+    }
+    updates.addEventListener('saved', afterSave)
     const timer = setInterval(refresh, 10000)
     document.addEventListener('visibilitychange', refresh)
     window.addEventListener('focus', refresh)
     window.addEventListener('online', refresh)
     return () => {
       controller.abort()
+      updates.removeEventListener('saved', afterSave)
+      clearTimeout(queued)
       clearInterval(timer)
       document.removeEventListener('visibilitychange', refresh)
       window.removeEventListener('focus', refresh)

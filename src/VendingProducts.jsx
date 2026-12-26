@@ -1,5 +1,6 @@
 ﻿import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
+import { useLiveQuery } from './liveUpdates'
 import VendingStockReview from './VendingStockReview'
 import { blankProduct, money, priceProduct, productForm, productPayload } from './vendingPricing'
 
@@ -54,6 +55,7 @@ export default function VendingProducts({ machines, can }) {
   const [notice, setNotice] = useState('')
   const [filter, setFilter] = useState('')
   const editor = useRef(null)
+  useLiveQuery(endpoint, setProducts, !loading && !editing && !busy)
   useEffect(() => {
     const controller = new AbortController()
     api(endpoint, { signal: controller.signal }).then(setProducts)

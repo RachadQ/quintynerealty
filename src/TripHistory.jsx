@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useLiveQuery } from './liveUpdates'
 import { api } from './api'
 
 function TripEditor({ trip, vehicles, onCancel, onSaved }) {
@@ -57,13 +58,17 @@ export default function TripHistory({ vehicles, canEdit, onRefresh }) {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const invalid = range.start && range.end && range.start > range.end
+  const params = new URLSearchParams({ page })
+  if (range.start) params.set('start', range.start)
+  if (range.end) params.set('end', range.end)
+  useLiveQuery('/vehicles/trips?' + params, result => {
+    if (!result.items.length && page > 1) setPage(page - 1)
+    else setHistory(result)
+  }, !invalid && !editing && !!history)
 
   useEffect(() => {
     if (invalid || editing) return
     const controller = new AbortController()
-    const params = new URLSearchParams({ page })
-    if (range.start) params.set('start', range.start)
-    if (range.end) params.set('end', range.end)
     setHistory(null)
     setError('')
     api('/vehicles/trips?' + params, { signal: controller.signal })

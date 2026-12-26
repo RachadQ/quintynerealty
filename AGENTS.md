@@ -53,6 +53,13 @@ This is the mobile-first React client for the Quintyne Realty inc FastAPI servic
 - Gate controls with the corresponding permissions rather than only hiding navigation.
 - The default API is `http://localhost:8002`, configurable with `VITE_API_URL`.
 
+## Automatic updates
+
+- Show every successful create, edit, and delete immediately in affected lists, details, counts and reports. Use the saved response or refetch the affected data through api(). Never require a manual page refresh.
+- Keep other tabs and active views current using the shared change events and useLiveQuery or an existing activity feed. Preserve permission checks, filters, drafts, uploads and scroll position. Prevent stale responses from overwriting newer edits.
+- Keep the production release check working. Apply new builds automatically when idle and safe. Do not reload during edits, pending writes or uploads. Keep Vite hot updates enabled in development.
+- Verify the saved result without a manual reload and check another open view or tab where applicable.
+
 ## Change discipline
 
 - Reuse existing components and visual tokens before adding a dependency.

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
+import { useLiveQuery } from './liveUpdates'
 
 export default function ReceiptCategory({ defaults, value, onChange, disabled, adding, setAdding }) {
   const [choices, setChoices] = useState(() => defaults.map(([id, label]) => ({ id, label })))
@@ -7,6 +8,9 @@ export default function ReceiptCategory({ defaults, value, onChange, disabled, a
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
+  useLiveQuery('/receipts/categories', rows => {
+    setChoices(current => [...new Map([...current, ...rows].map(row => [row.id, row])).values()])
+  }, !adding && !saving)
 
   useEffect(() => {
     const controller = new AbortController()

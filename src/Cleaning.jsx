@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { api } from './api'
 import { useRoomImage } from './roomPhoto'
+import { useLiveQuery } from './liveUpdates'
 import { sendRoomPhoto } from './roomUploadQueue'
 
 function visitTime(timestamp) {
@@ -641,6 +642,25 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [revision, refresh] = useState(0)
+  const live = !busy && !dialog
+  useLiveQuery('/cleaning/houses', setHouses, live)
+  const reviewing = dialog?.visit?.status === 'in_progress'
+  useLiveQuery('/cleaning/progress', rows => {
+    setTickets(rows)
+    if (!reviewing) return
+    const visit = rows.find(row => row.id === dialog.visit.id)
+    if (visit) setDialog({ house: visit.checklist, visit })
+    else {
+      setDialog(null)
+      refresh(n => n + 1)
+    }
+  }, live || reviewing)
+  useLiveQuery('/cleaning/visits', setVisits, live)
+  useLiveQuery('/cleaning/room-types?include_defaults=true', data => {
+    setRoomTypes(data.names || data)
+    setDefaults(data.defaults || Object.fromEntries(builtInTypes))
+    setTypeError('')
+  }, live && admin)
 
   useEffect(() => {
     if (!admin) return

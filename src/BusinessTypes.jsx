@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { api } from './api'
+import { useLiveQuery } from './liveUpdates'
 import { BUSINESS_ACTIVITIES, normalizeBusinessActivity } from './businessActivities'
 
 const Types = createContext(null)
@@ -11,6 +12,10 @@ export function BusinessTypes({ admin, children }) {
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
   const reload = () => setRevision(n => n + 1)
+  useLiveQuery(path, rows => {
+    setChoices([...new Map([...BUSINESS_ACTIVITIES, ...rows.map(row => [row.id, row.label])])])
+    setError('')
+  })
   useEffect(() => {
     const controller = new AbortController()
     api(path, { signal: controller.signal, cache: 'no-store' }).then(rows => {

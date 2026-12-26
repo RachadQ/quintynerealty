@@ -3,6 +3,7 @@ import VendingProducts from './VendingProducts.jsx'
 import LocationMap from './LocationMap.jsx'
 import { geocodeGoogleAddress, googleMapsConfigured } from './googleMaps.js'
 import { api } from './api.js'
+import { useLiveQuery } from './liveUpdates'
 import PlaceInput from './PlaceInput.jsx'
 import { machineDirectionsUrl } from './machineDirections.js'
 
@@ -26,6 +27,7 @@ export default function VendingMachines({ can, Modal }) {
   const [placingPin, setPlacingPin] = useState(false)
   const [resolvingAddress, setResolvingAddress] = useState(false)
   const [success, setSuccess] = useState('')
+  useLiveQuery('/vending-machines', setMachines, !loading && !editing && !busy)
   const visible = useMemo(() => machines.filter(machine => `${machine.name} ${machine.address} ${machine.notes}`.toLowerCase().includes(query.toLowerCase())), [machines, query])
   useEffect(() => {
     let active = true

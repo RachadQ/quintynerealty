@@ -1,3 +1,5 @@
+import { saved } from './changeEvents'
+
 function apiOrigin() {
   // Keep login, session checks, CSRF and file downloads on the app origin.
   if (import.meta.env.PROD) return '/api'
@@ -78,7 +80,22 @@ export function queueReceiptPreview(file) {
   return api('/receipts/preview', { method: 'POST', body })
 }
 
-export async function api(path, options = {}, retryCsrf = true) {
+let writing = 0
+export const hasPendingWrites = () => writing > 0
+
+export async function api(path, options = {}) {
+  const write = !['GET', 'HEAD', 'OPTIONS'].includes((options.method || 'GET').toUpperCase())
+  if (write) writing++
+  try {
+    const result = await request(path, options)
+    if (write && !path.startsWith('/auth/')) saved(path)
+    return result
+  } finally {
+    if (write) writing--
+  }
+}
+
+async function request(path, options, retryCsrf = true) {
   if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) throw new Error('Invalid API path')
   const { responseType, onUploadProgress, ...requestOptions } = options
   const method = options.method || 'GET'
@@ -124,7 +141,7 @@ export async function api(path, options = {}, retryCsrf = true) {
     if (csrfToken === headers['X-CSRF-Token']) csrfToken = ''
     await getCsrfToken()
     if (userAtStart !== sessionUserId) throw new Error('Session changed. Refresh the page.')
-    return api(path, options, false)
+    return request(path, options, false)
   }
   if (!response.ok) {
     const error = new Error(data?.detail || `Request failed (${response.status})`)

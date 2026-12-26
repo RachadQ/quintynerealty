@@ -196,3 +196,9 @@ App runs useRoomUploads for super admins across views. enqueueHouse captures val
 InventoryRequests lists pending and supplied items, scoped by Airbnb permissions. RequestForm submits house, room, item, quantity and notes. Super admins can mark items supplied.
 RoomTypePicker lets super admins edit or remove any option via the pencil beside the dropdown or Manage room types. Cleaning.changeType preserves stable built-in codes and register can restore retired defaults.
 Cleaning.jsx roomTypeSummary groups rooms by type on house cards and leaves checklist room labels intact.
+
+## src/changeEvents.js and src/liveUpdates.js
+api.js tracks pending writes and calls saved after successful mutations. useLiveQuery updates visible collections on saved events, focus, reconnection and periodic reads. ReceiptProgress subscribes its existing activity checks to receipt changes.
+
+## src/useRelease.js
+useRelease checks public release metadata and defers reload while editing or uploading. App restores the authorized section using releaseView.
