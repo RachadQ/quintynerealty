@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { api } from './api'
+import { useRoomImage } from './roomPhoto'
+import { sendRoomPhoto } from './RoomUploads.jsx'
 
 function visitTime(timestamp) {
   // MongoDB may return UTC timestamps without the timezone suffix.
@@ -56,31 +58,97 @@ function roomLabel(room) {
   return room?.floor ? `${room.name} (${room.floor})` : room?.name
 }
 
-function ReferencePhotoField({ photo, id }) {
-  const [file, setFile] = useState(null)
+function RoomSection({ title, floor, photo, editorId, busy, children }) {
   const [preview, setPreview] = useState('')
+  const [expanded, setExpanded] = useState(false)
+  const thumbnail = useRoomImage(photo, true)
+  const full = useRoomImage(expanded && !preview ? photo : null)
+  const image = preview || thumbnail.url
+  return <details className="room-section" onToggle={event => setExpanded(event.currentTarget.open)} onInvalid={event => { event.currentTarget.open = true }}>
+    <summary>
+      <span className="room-title">{title}{floor && <small>{floor}</small>}</span>
+      {image ? <img src={image} alt="" /> : <span className="room-placeholder">
+        {photo ? thumbnail.error ? 'Unavailable' : 'Loading…' : 'No photo'}
+      </span>}
+    </summary>
+    <fieldset disabled={busy} aria-label={title}>
+      {expanded && (full.url || image) && <img className="room-preview" src={full.url || image} alt={title} />}
+      {expanded && !preview && photo && !full.url && (full.error
+        ? <div role="alert">{full.error}</div>
+        : <small role="status">Loading larger photo...</small>)}
+      {editorId != null && <ReferencePhotoField key={photo || 'new'} photo={photo} id={editorId} setPreview={setPreview} />}
+      {children}
+    </fieldset>
+  </details>
+}
+
+const photoTypes = ['image/jpeg', 'image/jpg', 'image/pjpeg', 'image/png', 'image/webp']
+const photoAccept = [...photoTypes, '.jpg', '.jpeg', '.png', '.webp'].join(',')
+
+function isRoomPhoto(file) {
+  return photoTypes.includes(file.type.toLowerCase()) || /\.(jpe?g|png|webp)$/i.test(file.name)
+}
+
+function ReferencePhotoField({ photo, id, setPreview }) {
+  const [file, setFile] = useState(null)
+  const [dragging, setDragging] = useState(false)
+  const [error, setError] = useState('')
   const input = React.useRef(null)
+
+  function choose(files, dropped = false) {
+    if (input.current.matches(':disabled')) return
+    if (files.length !== 1 || !isRoomPhoto(files[0])) {
+      if (!dropped) {
+        input.current.value = ''
+        setFile(null)
+      }
+      setError('Choose one JPEG, PNG or WebP image for this room.')
+      return
+    }
+    // The house form reads each room's native file input when saving.
+    if (dropped) input.current.files = files
+    setFile(files[0])
+    setError('')
+  }
+
   useEffect(() => {
     if (!file) return
     const url = URL.createObjectURL(file)
     setPreview(url)
-    return () => URL.revokeObjectURL(url)
-  }, [file])
+    return () => {
+      URL.revokeObjectURL(url)
+      setPreview('')
+    }
+  }, [file, setPreview])
 
   return <div className="room-reference">
-    {file ? preview && <img src={preview} alt="Selected room photo" />
-      : photo && <RoomPhoto photo={photo} label="Current room photo" defaultOpen />}
-    <label>{photo ? 'Replace room photo' : 'Room photo (optional)'}
-      <input ref={input} type="file" name={'reference' + id} accept="image/jpeg,image/png,image/webp"
-        onChange={event => setFile(event.target.files[0] || null)} />
+    <label className={dragging ? 'room-drop dragging' : 'room-drop'}
+      onDragOver={event => {
+        event.preventDefault()
+        if (!input.current.matches(':disabled')) setDragging(true)
+      }}
+      onDragLeave={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false)
+      }}
+      onDrop={event => {
+        event.preventDefault()
+        event.stopPropagation()
+        setDragging(false)
+        choose(event.dataTransfer.files, true)
+      }}>
+      <strong>{photo ? 'Replace room photo' : 'Room photo (optional)'}</strong>
+      <span>Drag a photo here or choose a file</span>
+      <input ref={input} type="file" name={'reference' + id} accept={photoAccept}
+        onChange={event => choose(event.target.files)} />
     </label>
+    {error && <div role="alert">{error}</div>}
     <small>Cleaners can view this photo to identify the room. It uploads to OneDrive when you save.</small>
     {file && <>
       <small>{file.name}</small>
       <button type="button" className="button secondary" onClick={() => {
         input.current.value = ''
         setFile(null)
-        setPreview('')
+        setError('')
       }}>Clear selection</button>
     </>}
   </div>
@@ -88,24 +156,43 @@ function ReferencePhotoField({ photo, id }) {
 
 const builtInTypes = [['other', 'Other room'], ['bedroom', 'Bedroom'], ['washroom', 'Washroom']]
 
-function RoomTypePicker({ value, options, onSelect }) {
+function RoomTypePicker({ value, options, onSelect, register }) {
   const [draft, setDraft] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [problem, setProblem] = useState('')
+  const [confirmation, setConfirmation] = useState('')
   const select = React.useRef(null)
   const name = draft?.trim().replace(/\s+/g, ' ')
   function choose(kind) {
+    setProblem('')
     setDraft(null)
     onSelect(kind)
     select.current.focus()
   }
-  function add() {
-    if (!name) return
+  async function add() {
+    if (!name || saving) return
     const key = name.toLowerCase()
     const existing = options.find(([kind, label]) => kind.toLowerCase() === key || label.toLowerCase() === key)
-    choose(existing ? existing[0] : name)
+    const kind = existing ? existing[0] : name
+    if (builtInTypes.some(([code]) => code === kind)) return choose(kind)
+    setSaving(true)
+    setProblem('')
+    try {
+      const saved = await register(kind)
+      if (select.current) {
+        choose(saved)
+        setConfirmation(saved + ' is available for all houses.')
+      }
+    } catch (error) {
+      setProblem(error.message)
+    } finally {
+      setSaving(false)
+    }
   }
   return <>
     <label>Room type
-      <select ref={select} value={draft === null ? value : ''} onChange={event => {
+      <select ref={select} disabled={saving} value={draft === null ? value : ''} onChange={event => {
+        setConfirmation('')
         if (event.target.value) choose(event.target.value)
         else setDraft('')
       }}>
@@ -113,10 +200,11 @@ function RoomTypePicker({ value, options, onSelect }) {
         <option value="">+ Add room type</option>
       </select>
     </label>
+    {confirmation && <small role="status">{confirmation}</small>}
     {draft !== null && <div className="room-type-entry">
       <label>New room type
-        <input autoFocus required maxLength={60} placeholder="Kitchen" value={draft}
-          onChange={event => setDraft(event.target.value)}
+        <input autoFocus required disabled={saving} maxLength={60} placeholder="Kitchen" value={draft}
+          onChange={event => { setDraft(event.target.value); setProblem('') }}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing) return
             if (event.key === 'Enter' || event.key === 'Escape') {
@@ -126,13 +214,14 @@ function RoomTypePicker({ value, options, onSelect }) {
             }
           }} />
       </label>
-      <button type="button" className="button secondary" onClick={() => choose(value)}>Cancel</button>
-      <button type="button" className="button" disabled={!name} onClick={add}>Add type</button>
+      <button type="button" className="button secondary" disabled={saving} onClick={() => choose(value)}>Cancel</button>
+      <button type="button" className="button" disabled={!name || saving} onClick={add}>{saving ? 'Saving type…' : 'Add type'}</button>
+      {problem && <span role="alert">{problem}</span>}
     </div>}
   </>
 }
 
-function HouseEditor({ house, houses, save, busy, error, progress }) {
+function HouseEditor({ house, houses, roomTypes, register, save, busy, error }) {
   const saved = house?.rooms || []
   const [rooms, setRooms] = useState(() => saved.map((_, i) => i))
   const [tasks, setTasks] = useState(() => [
@@ -152,20 +241,22 @@ function HouseEditor({ house, houses, save, busy, error, progress }) {
   const [names, setNames] = useState(() => saved.map(room => room.name))
   const [floors, setFloors] = useState(() => saved.map(room => room.floor))
   const [types, setTypes] = useState(() => saved.map(room => room.kind))
-  const [options, setOptions] = useState(() => {
+  const options = React.useMemo(() => {
     const available = new Map(builtInTypes)
+    for (const name of roomTypes) available.set(name, name)
     for (const item of houses) {
       for (const { kind } of item.rooms) {
         if (kind && !available.has(kind)) available.set(kind, kind)
       }
     }
     return [...available]
-  })
+  }, [roomTypes, houses])
   const washrooms = rooms.filter(id => types[id] === 'washroom')
   function create(event) {
     event.preventDefault()
     const unfinished = event.currentTarget.querySelector('.room-type-entry input')
     if (unfinished) {
+      unfinished.closest('details').open = true
       unfinished.focus()
       unfinished.setCustomValidity('Choose Add type or Cancel before saving.')
       unfinished.reportValidity()
@@ -188,18 +279,15 @@ function HouseEditor({ house, houses, save, busy, error, progress }) {
   return <form className="form cleaning" onSubmit={create}>
     <label>House name<input disabled={busy} name="house" defaultValue={house?.name} required maxLength={120} placeholder="Lake cottage" /></label>
     {!rooms.length && <p>You can save this house now and add rooms later.</p>}
-    {rooms.map((id, i) => <fieldset key={id} disabled={busy}>
-      <legend>Room {i + 1}</legend>
-      <ReferencePhotoField key={saved[i]?.photo || 'new'} photo={saved[i]?.photo} id={id} />
+    {rooms.map((id, i) => <RoomSection key={id} busy={busy} editorId={id}
+      title={names[id]?.trim() || 'Room ' + (i + 1)} floor={floors[id]} photo={saved[i]?.photo}>
       <label>Room name<input required name={'room' + id} defaultValue={saved[id]?.name} maxLength={120} placeholder="Kitchen" onChange={e => setNames({ ...names, [id]: e.target.value })} /></label>
       <label>Floor (optional)
         <input name={'floor' + id} value={floors[id] || ''} maxLength={60} placeholder="Basement, main floor, 2nd floor"
           onChange={e => setFloors({ ...floors, [id]: e.target.value })} />
       </label>
-      <RoomTypePicker value={types[id] || 'other'} options={options} onSelect={kind => {
-        if (!options.some(([key]) => key === kind)) setOptions([...options, [kind, kind]])
-        setTypes({ ...types, [id]: kind })
-      }} />
+      <RoomTypePicker value={types[id] || 'other'} options={options} register={register}
+        onSelect={kind => setTypes(current => ({ ...current, [id]: kind }))} />
       {types[id] === 'bedroom' && <label>Linked washroom (optional)
         <select name={'link' + id} defaultValue={saved[id]?.washroom ?? ''}>
           <option value="">None</option>
@@ -215,46 +303,27 @@ function HouseEditor({ house, houses, save, busy, error, progress }) {
         setNames({ ...names, [id]: '' })
         setFloors({ ...floors, [id]: '' })
       }}>Remove room {i + 1}</button>}
-    </fieldset>)}
+    </RoomSection>)}
     {rooms.length < 40 && <button disabled={busy} type="button" className="button secondary" onClick={addRoom}>+ Add room</button>}
-    <footer>{error && <span role="alert">{error}</span>}<button disabled={busy} className="button">{busy ? progress || 'Saving…' : house ? 'Save changes' : 'Save house'}</button></footer>
+    <footer>{error && <span role="alert">{error}</span>}<button disabled={busy} className="button">{busy ? 'Saving…' : house ? 'Save changes' : 'Save house'}</button></footer>
   </form>
 }
 
-function RoomPhoto({ photo, label, defaultOpen = false }) {
-  const [url, setUrl] = useState('')
-  const [error, setError] = useState('')
-  const [show, setShow] = useState(defaultOpen)
-  useEffect(() => {
-    if (!show) return
-    const controller = new AbortController()
-    let src
-    api('/cleaning/photos/' + photo, { responseType: 'blob', headers: { Accept: 'image/*' }, signal: controller.signal })
-      .then(blob => {
-        if (controller.signal.aborted) return
-        src = URL.createObjectURL(blob)
-        setUrl(src)
-      })
-      .catch(e => { if (!controller.signal.aborted) setError(e.message) })
-    return () => {
-      controller.abort()
-      if (src) URL.revokeObjectURL(src)
-    }
-  }, [show, photo])
+function RoomPhoto({ photo, label }) {
+  const [show, setShow] = useState(false)
+  const { url, error } = useRoomImage(show ? photo : null)
   return <div>
     {show && (error ? <div role="alert">{error}</div> : url ? <img src={url} alt={label} /> : <span>Loading photo...</span>)}
-    <button type="button" className="text-button" aria-expanded={show} onClick={() => {
-      setShow(!show)
-      setUrl('')
-      setError('')
-    }}>{show ? 'Hide' : 'View'} {label.toLowerCase()}</button>
+    <button type="button" className="text-button" aria-expanded={show} onClick={() => setShow(!show)}>
+      {show ? 'Hide' : 'View'} {label.toLowerCase()}
+    </button>
   </div>
 }
 
 function PhotoUpload({ busy, manage, onUpload }) {
   const [sending, setSending] = useState(false)
   return <label>{manage ? 'Reference photo' : 'Cleaning photo (optional)'}
-    <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
+    <input type="file" accept={photoAccept} disabled={busy}
       onChange={async e => {
         const file = e.target.files[0]
         e.target.value = ''
@@ -274,11 +343,9 @@ function Checklist({ house, visit, manage, save, busy, error, upload }) {
   let index = 0
   return <div className="form cleaning">
     {visit && <strong>Completed by {visit.cleaner} · {visitTime(visit.submitted_at)}</strong>}
-    {house.rooms.map((room, i) => <fieldset key={i}>
-      <legend>{roomLabel(room)}</legend>
+    {house.rooms.map((room, i) => <RoomSection key={i} title={room.name} floor={room.floor} photo={room.photo} busy={busy}>
       {room.washroom != null && <p>Linked washroom · {roomLabel(house.rooms[room.washroom])}</p>}
       {house.rooms.map((other, j) => other.washroom === i && <p key={j}>Linked bedroom · {roomLabel(other)}</p>)}
-      {room.photo && <RoomPhoto key={room.photo} photo={room.photo} label="Reference photo" />}
       {visit?.photos?.[i] && <RoomPhoto photo={visit.photos[i]} label="Cleaning photo" />}
       {photos[i] && <RoomPhoto key={photos[i]} photo={photos[i]} label="Uploaded cleaning photo" />}
       {!visit && <PhotoUpload busy={busy} manage={manage} onUpload={async file => {
@@ -294,7 +361,7 @@ function Checklist({ house, visit, manage, save, busy, error, upload }) {
           <span>{task}</span>
         </label>
       })}
-    </fieldset>)}
+    </RoomSection>)}
     {!visit && <footer>
       {error && <span role="alert">{error}</span>}
       {manage ? <button className="button" disabled={busy} onClick={() => save(null)}>Done</button> : <>
@@ -304,16 +371,9 @@ function Checklist({ house, visit, manage, save, busy, error, upload }) {
   </div>
 }
 
-async function sendRoomPhoto(houseId, index, file, visit) {
-  const body = new FormData()
-  body.append('file', file)
-  const path = '/cleaning/houses/' + houseId + '/rooms/' + index + '/photo'
-  const result = await api(path + (visit ? '?visit=' + visit : ''), { method: 'POST', body })
-  return result.id
-}
-
-export default function Cleaning({ admin, submit, review, Modal }) {
-  const [progress, setProgress] = useState('')
+export default function Cleaning({ uploads, admin, submit, review, Modal }) {
+  const [roomTypes, setRoomTypes] = useState([])
+  const [typeError, setTypeError] = useState('')
   const [houses, setHouses] = useState([])
   const [visits, setVisits] = useState([])
   const [dialog, setDialog] = useState(null)
@@ -321,6 +381,24 @@ export default function Cleaning({ admin, submit, review, Modal }) {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [revision, refresh] = useState(0)
+
+  useEffect(() => {
+    if (!admin) return
+    const controller = new AbortController()
+    setTypeError('')
+    api('/cleaning/room-types', { signal: controller.signal, cache: 'no-store' })
+      .then(names => {
+        if (!controller.signal.aborted) setRoomTypes(current => [...new Set([...names, ...current])])
+      })
+      .catch(error => { if (!controller.signal.aborted) setTypeError(error.message) })
+    return () => controller.abort()
+  }, [admin, revision])
+
+  async function register(name) {
+    const saved = await api('/cleaning/room-types', { method: 'POST', body: JSON.stringify({ name }) })
+    setRoomTypes(current => [...new Set([...current, saved.name])])
+    return saved.name
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -339,6 +417,17 @@ export default function Cleaning({ admin, submit, review, Modal }) {
     return () => controller.abort()
   }, [review, revision])
 
+  useEffect(() => {
+    const done = uploads.completed
+    if (!done) return
+    function withPhoto(house) {
+      if (house?.id !== done.houseId) return house
+      return { ...house, rooms: house.rooms.map((room, i) => i === done.index ? { ...room, photo: done.photo } : room) }
+    }
+    setHouses(list => list.map(withPhoto))
+    setDialog(current => current?.house && !current.visit ? { ...current, house: withPhoto(current.house) } : current)
+  }, [uploads.completed])
+
   function open(next) {
     setMessage('')
     setError('')
@@ -350,7 +439,7 @@ export default function Cleaning({ admin, submit, review, Modal }) {
     setBusy(true)
     setError('')
     try {
-      const photo = await sendRoomPhoto(house.id, index, file, visit)
+      const photo = await sendRoomPhoto(house.id, index, file, visit ? { visit } : {})
       if (!visit) {
         const updated = { ...house, rooms: house.rooms.map((room, i) => i === index ? { ...room, photo } : room) }
         setHouses(list => list.map(h => h.id === updated.id ? updated : h))
@@ -389,24 +478,8 @@ export default function Cleaning({ admin, submit, review, Modal }) {
           method: edit ? 'PATCH' : 'POST',
           body: JSON.stringify(edit ? { ...body, revision: edit.revision ?? 0 } : body)
         })
-        const pending = files.map((file, index) => ({ file, index })).filter(item => item.file)
-        let failure = ''
-        for (const [position, { file, index }] of pending.entries()) {
-          setProgress(`Uploading photo ${position + 1} of ${pending.length}…`)
-          try {
-            result.rooms[index].photo = await sendRoomPhoto(result.id, index, file)
-          } catch (e) {
-            failure = `House saved. Photo for room ${index + 1} failed. ${e.message} Save again to retry remaining photos.`
-            break
-          }
-        }
-        setProgress('')
         setHouses(list => edit ? list.map(h => h.id === edit.id ? result : h) : [...list, result])
-        if (failure) {
-          setDialog({ edit: result })
-          setError(failure)
-          return
-        }
+        await uploads.enqueue(result, files)
         setMessage(result.rooms.length ? 'House saved. Cleaners can now use this checklist.' : 'House saved. Choose Edit house to add rooms.')
       }
       setDialog(null)
@@ -425,6 +498,7 @@ export default function Cleaning({ admin, submit, review, Modal }) {
       {admin && <button className="button" disabled={busy} onClick={() => open({})}>+ New house</button>}
     </div>
     {!dialog && error && <div role="alert">{error}</div>}
+    {admin && typeError && <div role="alert">Could not load shared room types. {typeError}</div>}
     <div role="status">{busy && !dialog ? 'Loading checklists…' : message}</div>
     {submit && <article className="panel">
       <h3>House checklists</h3>
@@ -449,7 +523,7 @@ export default function Cleaning({ admin, submit, review, Modal }) {
       })}
     </article>}
     {dialog && <Modal title={dialog.edit ? 'Edit house' : dialog.house?.name || 'New house'} onClose={() => !busy && open(null)}>
-      {dialog.house ? <Checklist upload={upload} {...dialog} save={save} busy={busy} error={error}/> : <HouseEditor house={dialog.edit} houses={houses} save={save} busy={busy} error={error} progress={progress}/>}
+      {dialog.house ? <Checklist upload={upload} {...dialog} save={save} busy={busy} error={error}/> : <HouseEditor house={dialog.edit} houses={houses} roomTypes={roomTypes} register={register} save={save} busy={busy} error={error}/>}
     </Modal>}
   </section>
 }

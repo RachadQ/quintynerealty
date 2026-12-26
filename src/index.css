@@ -1736,4 +1736,39 @@ body:has(.receipt-reader[open]) { overflow: hidden }
 .cleaning.form fieldset p { font-size: 14px; color: #484178 }
 .room-reference { padding-bottom: 16px; border-bottom: 1px solid var(--line) }
 .room-reference .button { margin-top: 8px }
-.cleaning.form .room-reference img { max-height: 220px; border-radius: 10px }
+.room-drop { padding: 12px; border: 2px dashed #b9bdd0; border-radius: 10px; cursor: pointer }
+.room-drop span { display: block; margin-top: 5px; color: #545c71 }
+.room-drop.dragging, .room-drop:focus-within { border-color: var(--violet); background: var(--violet-soft) }
+.room-drop input::file-selector-button { min-height: 44px; cursor: pointer }
+.room-section { border: 1px solid var(--line); border-radius: 12px; margin: 12px 0; background: white }
+.room-section > summary {
+  display: grid; grid-template-columns: 12px minmax(0, 1fr) 68px; gap: 12px;
+  align-items: center; padding: 10px 12px; list-style: none; cursor: pointer; border-radius: 12px
+}
+.room-section > summary::-webkit-details-marker { display: none }
+.room-section > summary::before {
+  content: ''; width: 8px; height: 8px; border: solid var(--violet);
+  border-width: 0 2px 2px 0; transform: rotate(-45deg)
+}
+.room-section[open] > summary::before { transform: rotate(45deg) }
+.room-section > summary:focus-visible { outline: 3px solid var(--violet) }
+.room-title { font-size: 16px; font-weight: 700; color: var(--ink); overflow-wrap: anywhere }
+.room-title small { font-size: 13px }
+.cleaning.form .room-section summary img, .room-placeholder {
+  width: 68px; height: 56px; margin: 0; border-radius: 8px; object-fit: cover
+}
+.room-placeholder { display: grid; place-items: center; background: #f3f4f8; color: #545c71; font-size: 11px }
+.cleaning.form .room-section fieldset { margin: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0 }
+.cleaning.form .room-preview { max-height: 220px; border-radius: 10px }
+.room-upload-status { margin-bottom: 16px; overflow-wrap: anywhere; font-size: 14px }
+.room-upload-status .button { min-height: 44px }
+.room-upload-status [role=alert] { color: #a93649 }
+.inventory-form textarea { display: block; width: 100%; margin-top: 7px; font: inherit; font-size: 16px; border: 1px solid var(--line); border-radius: 8px; padding: 12px; resize: vertical }
+.inventory-form select { max-width: 100% }
+.inventory-notes { white-space: pre-wrap; font-size: 14px; margin: 8px 0 }
+.inventory .panel p { color: #545c71; font-size: 13px }
+.inventory [role=status]:not(:empty), .inventory [role=alert] { margin-top: 12px }
+@media (max-width: 700px) {
+  .mobile-reports #mobile-airbnb-links { width: min(230px, 90vw); right: 5% }
+  .mobile-reports #mobile-airbnb-links button { min-height: 48px; font-size: 15px }
+}

@@ -170,11 +170,23 @@ useReceiptActivity checks for changes across devices and mergePreviews retains l
 - `VendorHistory` supplies the current receipt list to `VendorField` in UploadForm and ReceiptDetails. `vendorNames` deduplicates visible names and includes Meta. Selection changes only the vendor.
 
 ## src/Cleaning.jsx
-App lists Airbnb cleaning in navigation and More. Cleaning loads houses and completed visits. HouseEditor creates room templates for super admins. Checklist submits with CLEANING_SUBMIT or displays completed visits with CLEANING_REVIEW.
+App sectionMenu exposes Airbnb in desktop and bottom navigation with Cleaning and Inventory requests. Overview moves to More when needed. Cleaning loads houses and completed visits. HouseEditor creates room templates for super admins. Checklist submits with CLEANING_SUBMIT or displays completed visits with CLEANING_REVIEW.
 HouseEditor links bedrooms to washrooms by room index. PhotoUpload sends room references or visit photos to OneDrive. RoomPhoto loads protected images on demand.
 HouseEditor saves name-only houses and preloads saved rooms for PATCH edits. Cleaning hides empty houses from cleaners and uses visit checklist snapshots for history.
 TaskListEditor sets scope per task. HouseEditor stores shared_tasks and individual room tasks separately. checklistTasks combines both per room for completion and review.
 HouseEditor records optional floor labels. roomLabel includes the floor in room lists, linked rooms and checklists.
 ReferencePhotoField previews a file for each room in HouseEditor. sendRoomPhoto uploads each selection after house persistence, retaining pending files on partial failure.
-RoomTypePicker adds and selects custom room types inline. HouseEditor collects available types from saved rooms across houses.
+RoomTypePicker registers custom types immediately via POST /cleaning/room-types. Cleaning loads shared names on refresh and HouseEditor also includes types from existing rooms.
 ReferencePhotoField starts each room above its name, showing the selected preview or the saved RoomPhoto opened by default.
+RoomSection starts collapsed in HouseEditor and Checklist. useRoomImage loads protected thumbnails first and requests the original only while a room is expanded. ReferencePhotoField updates the thumbnail while editing.
+ReferencePhotoField accepts one dropped or picked JPEG, PNG or WebP per room through the same native input.
+photoAccept and isRoomPhoto allow JPG extensions and browser MIME aliases for room photos. The API verifies image bytes.
+
+## src/roomPhoto.js
+ThumbnailCache holds at most 100 thumbnail requests for five minutes per account and permission set. useRoomImage releases object URLs and aborts closed full-size previews. sendRoomPhoto sends original bytes.
+
+## src/RoomUploads.jsx
+App runs useRoomUploads for super admins across views. HouseEditor saves references to the owner-specific IndexedDB queue. RoomUploadStatus shows background progress, retry and discard. sendRoomPhoto also supports direct visit uploads.
+
+## src/InventoryRequests.jsx
+InventoryRequests lists pending and supplied items, scoped by Airbnb permissions. RequestForm submits house, room, item, quantity and notes. Super admins can mark items supplied.

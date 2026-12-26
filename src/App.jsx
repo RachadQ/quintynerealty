@@ -9,6 +9,9 @@ import { validateSession } from './session.js'
 import { useCallback, useId, useEffect, useMemo, useRef, useState } from 'react'
 import { api, queueReceiptPreview } from './api.js'
 import VendingMachines from './VendingMachines.jsx'
+import { useRoomUploads, RoomUploadStatus } from './RoomUploads.jsx'
+import InventoryRequests from './InventoryRequests.jsx'
+import { ThumbnailCache } from './roomPhoto'
 import Cleaning from './Cleaning.jsx'
 import GasVehicles from './GasVehicles.jsx'
 import ReceiptImage from './ReceiptImage.jsx'
@@ -19,7 +22,7 @@ const NAV = [
   ['receipts', 'Receipts', 'R'],
   ['gas', 'Gas & vehicles', 'G'],
   ['vending', 'Vending machines', 'V'],
-  ['cleaning', 'Airbnb cleaning', 'A'],
+  ['airbnb', 'Airbnb', 'A'],
   ['overview', 'Overview', '⌂'],
   ['reports', 'Financial reports', '↗'],
   ['users', 'Users', '♙'],
@@ -28,6 +31,7 @@ const NAV = [
 ]
 
 
+const airbnbPages = [['cleaning', 'Cleaning'], ['inventory', 'Inventory requests']]
 const ALL_PERMISSIONS = ['CONFIG_USERS_READ', 'CONFIG_ROLES_READ', 'AUDIT_LOG_READ', 'RECEIPTS_READ', 'CLEANING_SUBMIT', 'CLEANING_REVIEW']
 const hasCleaning = session => canFrom(session, 'CLEANING_SUBMIT') || canFrom(session, 'CLEANING_REVIEW')
 const viewPermissions = { reports: 'RECEIPTS_READ_ALL', users: 'CONFIG_USERS_READ', roles: 'CONFIG_ROLES_READ', audit: 'AUDIT_LOG_READ' }
@@ -158,7 +162,7 @@ function RoleForm({ role, onSave, onClose }) {
     {!role && <label>Role code<input name="code" required pattern="[A-Z][A-Z0-9_]{1,63}" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '') })} placeholder="TEAM_MANAGER" /></label>}
     <fieldset><legend>Permissions</legend>
       {form.code === 'EMPLOYEE' && <p>Employees can add records and see only their own receipts. Financial reports and the audit log are unavailable.</p>}
-      <p>Only super administrators can edit or delete saved records.</p><div className="permission-grid">{ALL_PERMISSIONS.filter(p => form.code !== 'EMPLOYEE' || p !== 'AUDIT_LOG_READ').map(p => <label className="check" key={p}><input name={`permissions[${p}]`} type="checkbox" checked={form.permissions.includes(p)} onChange={() => toggle(p)} /> {p === 'CLEANING_SUBMIT' ? 'Submit Airbnb checklists' : p === 'CLEANING_REVIEW' ? 'Review all Airbnb cleanings' : p === 'RECEIPTS_READ' ? (form.code === 'EMPLOYEE' ? 'Own receipts, vehicles and vending' : 'Receipts, reports, vehicles and vending') : p.replaceAll('_', ' ').toLowerCase()}</label>)}</div></fieldset>
+      <p>Only super administrators can edit or delete saved records.</p><div className="permission-grid">{ALL_PERMISSIONS.filter(p => form.code !== 'EMPLOYEE' || p !== 'AUDIT_LOG_READ').map(p => <label className="check" key={p}><input name={`permissions[${p}]`} type="checkbox" checked={form.permissions.includes(p)} onChange={() => toggle(p)} /> {p === 'CLEANING_SUBMIT' ? 'Submit Airbnb checklists and inventory requests' : p === 'CLEANING_REVIEW' ? 'Review all Airbnb cleanings and inventory requests' : p === 'RECEIPTS_READ' ? (form.code === 'EMPLOYEE' ? 'Own receipts, vehicles and vending' : 'Receipts, reports, vehicles and vending') : p.replaceAll('_', ' ').toLowerCase()}</label>)}</div></fieldset>
     {role && <label className="check"><input name="is_active" type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} /> Active role</label>}
     <footer><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button">Save role</button></footer>
   </form>
@@ -635,7 +639,7 @@ export default function App() {
   const [summary, setSummary] = useState(null)
   const [reportRevision, setReportRevision] = useState(0)
   const [reportError, setReportError] = useState('')
-  const [reportsOpen, setReportsOpen] = useState(false)
+  const [openMenu, setOpenMenu] = useState(null)
   const [entries, setEntries] = useState(false)
   const [reportYear, setReportYear] = useState('all')
   const [reportActivity, setReportActivity] = useState('')
@@ -646,6 +650,10 @@ export default function App() {
   const status = new URLSearchParams(location.search).get('status')
 
   const can = useCallback((permission) => canFrom(session, permission), [session])
+  const thumbnails = useMemo(() => new Map(), [
+    session?.user?.id, session?.user?.is_super_admin, can('CLEANING_SUBMIT'), can('CLEANING_REVIEW')
+  ])
+  const roomUploads = useRoomUploads(session?.user?.is_super_admin ? session.user.id : null)
   useReceiptProgress(receiptJobs, setReceiptJobs)
   useReceiptActivity(session, can('RECEIPTS_READ'), can('RECEIPTS_CREATE'), receiptJobs, setReceiptJobs, receipts, setReceipts)
   const load = useCallback(async (silent = false, afterGoogleLogin = false) => {
@@ -655,8 +663,8 @@ export default function App() {
       setSession(bootstrap)
       if (afterGoogleLogin || !canFrom(bootstrap, 'RECEIPTS_READ_ALL')) {
         setSummary(null)
-        setReportsOpen(false)
-        setView(current => !canFrom(bootstrap, 'RECEIPTS_READ') && hasCleaning(bootstrap)
+        setOpenMenu(null)
+        setView(current => !canFrom(bootstrap, 'RECEIPTS_READ') && hasCleaning(bootstrap) && (afterGoogleLogin || current === 'receipts' || current === 'reports')
           ? 'cleaning' : afterGoogleLogin || current === 'reports' ? 'receipts' : current)
       }
       if (afterGoogleLogin) {
@@ -779,41 +787,53 @@ export default function App() {
   if (loading) return <div className="loading"><div className="spinner"/><span>Loading Quintyne Realty inc…</span></div>
   if (!session?.user) return <Login onSignedIn={finishGoogleSignIn} error={notice?.type === 'error' ? notice.text : null} />
 
-  const changeView = (next) => { setView(next); setReportsOpen(false); setMobileMenu(false); window.scrollTo({ top: 0, behavior: 'smooth' }) }
-  const reportMenu = (mobile, label, icon) => {
-    const menuId = mobile ? 'mobile-report-links' : 'report-links'
+  const changeView = (next) => { setView(next); setOpenMenu(null); setMobileMenu(false); window.scrollTo({ top: 0, behavior: 'smooth' }) }
+  const airbnbPage = airbnbPages.find(([id]) => id === view)
+  const title = airbnbPage ? 'Airbnb / ' + airbnbPage[1] : NAV.find(n => n[0] === view)?.[1]
+  const sectionMenu = (id, mobile, label, icon) => {
+    const menuId = (mobile ? 'mobile-' : '') + id + '-links'
+    const expanded = openMenu === id
+    const selected = id === 'airbnb' ? !!airbnbPage : view === id
+    const pages = id === 'airbnb' ? airbnbPages : [['summary', 'Summary'], ['entries', 'Entries']]
     return <>
-      <button className={view === 'reports' ? 'active report-toggle' : 'report-toggle'}
-        aria-expanded={reportsOpen} aria-controls={menuId}
-        onClick={() => { setMobileMenu(false); setReportsOpen(!reportsOpen) }}>
+      <button className={selected ? 'active report-toggle' : 'report-toggle'}
+        aria-expanded={expanded} aria-controls={menuId}
+        onClick={() => { setMobileMenu(false); setOpenMenu(expanded ? null : id) }}>
         <span aria-hidden="true">{icon}</span>{mobile ? <small>{label}</small> : label}
       </button>
-      <div id={menuId} className="report-links" hidden={!reportsOpen}>
-        {['Summary', 'Entries'].map(label => {
-          const showEntries = label === 'Entries'
-          const active = view === 'reports' && entries === showEntries
-          return <button key={label} className={active ? 'active' : ''}
+      <div id={menuId} className="report-links" hidden={!expanded}>
+        {pages.map(([page, text]) => {
+          const active = id === 'airbnb' ? view === page : selected && entries === (page === 'entries')
+          return <button key={page} className={active ? 'active' : ''}
             aria-current={active ? 'page' : undefined}
-            onClick={() => { setEntries(showEntries); changeView('reports') }}>{label}</button>
+            onClick={() => {
+              if (id === 'reports') setEntries(page === 'entries')
+              changeView(id === 'reports' ? id : page)
+            }}>{text}</button>
         })}
       </div>
     </>
   }
 
-  const navigation = NAV.filter(([id]) => id === 'cleaning' ? hasCleaning(session) : id === 'overview' || can(viewPermissions[id] || 'RECEIPTS_READ'))
-  const more = navigation.filter(([id]) => ['vending', 'cleaning', 'users', 'roles', 'audit'].includes(id))
+  const navigation = NAV.filter(([id]) => id === 'airbnb' ? hasCleaning(session) : id === 'overview' || can(viewPermissions[id] || 'RECEIPTS_READ'))
+  const primary = navigation.filter(([id]) => ['receipts', 'gas', 'airbnb', 'reports'].includes(id))
+  if (primary.length < 4) primary.push(navigation.find(([id]) => id === 'overview'))
+  const more = navigation.filter(item => !primary.includes(item))
+  const shortcuts = navigation.flatMap(item => item[0] === 'airbnb'
+    ? airbnbPages.map(([page, text]) => [page, 'Airbnb / ' + text, 'A']) : [item])
   const activeJobCount = receiptJobs.filter(job => ['queued', 'processing'].includes(job.status)).length
   return <BusinessTypes key={session.user.id} admin={session.user.is_super_admin}><VendorHistory.Provider value={receipts}><div className="shell">
     <aside>
       <div className="brand"><img className="brand-logo small" src={companyLogo} alt="Quintyne Realty inc"/><div><strong>Quintyne Realty inc</strong><span>Administration</span></div></div>
-      <nav>{navigation.map(([id, label, icon]) => <div className="nav-group" key={id}>{id === 'reports' ? reportMenu(false, label, icon) : <button className={view === id ? 'active' : ''} onClick={() => changeView(id)}><span>{icon}</span>{label}</button>}</div>)}</nav>
+      <nav>{navigation.map(([id, label, icon]) => <div className="nav-group" key={id}>{['airbnb', 'reports'].includes(id) ? sectionMenu(id, false, label, icon) : <button className={view === id ? 'active' : ''} onClick={() => changeView(id)}><span>{icon}</span>{label}</button>}</div>)}</nav>
       <div className="account"><div className="avatar">{initials(session.user.full_name)}</div><div><strong>{session.user.full_name}</strong><span>{session.user.email}</span></div><button onClick={logout} title="Sign out">↪</button></div>
     </aside>
-    <header className="mobile-header"><img className="brand-logo small" src={companyLogo} alt="Quintyne Realty inc"/><div><strong>Quintyne Realty inc</strong><span>{NAV.find(n => n[0] === view)?.[1]}</span></div><button onClick={logout} aria-label="Sign out">↪</button></header>
+    <header className="mobile-header"><img className="brand-logo small" src={companyLogo} alt="Quintyne Realty inc"/><div><strong>Quintyne Realty inc</strong><span>{title}</span></div><button onClick={logout} aria-label="Sign out">↪</button></header>
     <main className="content">
-      <header className="topbar"><div><p className="eyebrow">ADMINISTRATION PORTAL</p><h1>{NAV.find(n => n[0] === view)?.[1]}</h1></div><div className={`live ${activeJobCount ? 'processing' : ''}`}><i/> {activeJobCount ? `Processing ${activeJobCount} receipt${activeJobCount > 1 ? 's' : ''}…` : 'Secure session'}</div></header>
+      <header className="topbar"><div><p className="eyebrow">ADMINISTRATION PORTAL</p><h1>{title}</h1></div><div className={`live ${activeJobCount ? 'processing' : ''}`}><i/> {activeJobCount ? `Processing ${activeJobCount} receipt${activeJobCount > 1 ? 's' : ''}…` : 'Secure session'}</div></header>
       {notice && <div className={`notice ${notice.type}`}>{notice.text}<button onClick={() => setNotice(null)}>×</button></div>}
-      {view === 'overview' && <Overview users={users} roles={roles} logs={logs} user={session.user} setView={setView} navigation={navigation} />}
+      <RoomUploadStatus uploads={roomUploads}/>
+      {view === 'overview' && <Overview users={users} roles={roles} logs={logs} user={session.user} setView={changeView} navigation={shortcuts} />}
       {view === 'users' && <section><div className="section-head"><div><h2>People with access</h2><p>Manage accounts, roles, and activation status.</p></div>{can('CONFIG_USERS_CREATE') && <button className="button" onClick={() => setModal({ type: 'user' })}>+ Add user</button>}</div><div className="toolbar"><input name="user_search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search users…"/><span>{filteredUsers.length} users</span></div><div className="table-wrap"><table><thead><tr><th>User</th><th>Roles</th><th>Status</th><th>Last activity</th><th/></tr></thead><tbody>{filteredUsers.map(u => <tr key={u.id}><td><div className="person"><div className="avatar soft">{initials(u.full_name)}</div><div><strong>{u.full_name}</strong><span>{u.email}</span></div></div></td><td>{u.is_super_admin ? <span className="tag purple">Super admin</span> : u.role_ids?.length ? <span className="tag">{u.role_ids.length} role{u.role_ids.length > 1 ? 's' : ''}</span> : <span className="dim">No role</span>}</td><td><span className={`status ${u.is_active ? 'on' : 'off'}`}>{u.is_active ? 'Active' : 'Inactive'}</span></td><td>{fmtDate(u.last_activity_at)}</td><td className="actions">{can('CONFIG_USERS_UPDATE') && <button onClick={() => setModal({ type: 'user', user: u })}>Edit</button>}{can('CONFIG_USERS_DELETE') && u.id !== session.user.id && <button className="danger-link" onClick={() => removeUser(u)}>Delete</button>}</td></tr>)}</tbody></table>{!filteredUsers.length && <Empty text="No users match your search."/>}</div></section>}
       {view === 'roles' && <section><div className="section-head"><div><h2>Roles & permissions</h2><p>Employees can add records and view their own receipts. They cannot access financial reports. Only super administrators can edit or delete saved records.</p></div>{can('CONFIG_ROLES_CREATE') && <button className="button" onClick={() => setModal({ type: 'role' })}>+ New role</button>}</div><div className="card-grid">{roles.map(r => <article className="role-card" key={r.id}><div className="role-icon">◇</div><div className="role-title"><h3>{r.name}</h3><span className={`status ${r.is_active ? 'on' : 'off'}`}>{r.is_active ? 'Active' : 'Inactive'}</span></div><code>{r.code}</code><p>{r.permissions?.length || 0} permissions assigned</p><div className="chips">{r.permissions?.slice(0, 3).map(p => <span key={p}>{p.replaceAll('_', ' ').toLowerCase()}</span>)}{r.permissions?.length > 3 && <span>+{r.permissions.length - 3} more</span>}</div>{can('CONFIG_ROLES_UPDATE') && <button className="text-button" onClick={() => setModal({ type: 'role', role: r })}>Edit role →</button>}</article>)}{!roles.length && <Empty text="No roles have been created."/>}</div></section>}
       {view === 'receipts' && (can('RECEIPTS_READ') ? <ReceiptsView items={receipts} previews={receiptJobs} can={can} isAdmin={session.user.is_super_admin} reportCategories={CATEGORIES} DropZone={DropZone} Modal={Modal} onUpload={() => setModal({type:'upload', documentType:'receipt'})} onFiles={startBackgroundReceipts} onReview={backgroundJob => setModal({type:'upload', documentType:'receipt', backgroundJob})} onDismiss={(id, message) => { setReceiptJobs(current => current.filter(job => job.job_id !== id)); if (message) flash(message) }} onDeleteStarted={id => setReceiptJobs(current => current.map(job => job.job_id === id ? { ...job, previous_status: job.status, status: 'deleting' } : job))} onDeleteFailed={id => setReceiptJobs(current => current.map(job => job.job_id === id ? { ...job, status: job.previous_status || 'completed', previous_status: undefined } : job))} onReextractAll={async previews => { const results = await Promise.allSettled(previews.map(preview => api(`/receipts/preview/${preview.job_id}/re-extract`, { method: 'POST' }))); const queued = new Map(results.filter(result => result.status === 'fulfilled').map(({ value }) => [value.job_id, value]))
@@ -821,7 +841,8 @@ export default function App() {
           ? { ...queued.get(job.job_id), file: job.file } : job))
         const failed = results.filter(result => result.status === 'rejected').length; if (failed) flash(`${failed} invoice${failed === 1 ? '' : 's'} could not be re-extracted.`, 'error'); else flash(`Re-extraction started for ${previews.length} invoice${previews.length === 1 ? '' : 's'}.`) }} onDelete={removeReceipt} onRefresh={() => load(true)}/> : <Empty text="You do not have permission to view receipts."/>)}
       {view === 'vending' && can('RECEIPTS_READ') && <VendingMachines can={can} Modal={Modal}/>}
-      {view === 'cleaning' && hasCleaning(session) && <Cleaning admin={session.user.is_super_admin} submit={can('CLEANING_SUBMIT')} review={can('CLEANING_REVIEW')} Modal={Modal}/>}
+      {view === 'inventory' && hasCleaning(session) && <InventoryRequests admin={session.user.is_super_admin} submit={can('CLEANING_SUBMIT')} review={can('CLEANING_REVIEW')} Modal={Modal}/>}
+      {view === 'cleaning' && hasCleaning(session) && <ThumbnailCache.Provider value={thumbnails}><Cleaning uploads={roomUploads} admin={session.user.is_super_admin} submit={can('CLEANING_SUBMIT')} review={can('CLEANING_REVIEW')} Modal={Modal}/></ThumbnailCache.Provider>}
       {view === 'gas' && can('RECEIPTS_READ') && <GasVehicles ownFuel={!can('RECEIPTS_READ_ALL')} canEdit={can('RECEIPTS_UPDATE')} vehicles={vehicles} receipts={receipts.filter(item => item.category === 'gas' && item.vehicle_id)} canCreate={can('RECEIPTS_CREATE')} canDelete={can('RECEIPTS_DELETE')} onRefresh={async () => setVehicles(await api('/vehicles'))} onAddReceipt={() => setModal({type:'upload', documentType:'gas-receipt'})}/>}
       {view === 'reports' && can('RECEIPTS_READ_ALL') && <Reports entries={entries} setEntries={setEntries}
         canEdit={can('RECEIPTS_UPDATE')} error={reportError} retry={() => setReportRevision(n => n + 1)}
@@ -835,10 +856,10 @@ export default function App() {
     </main>
     {mobileMenu && <div className="mobile-more" onClick={() => setMobileMenu(false)}><div onClick={e => e.stopPropagation()}><header><strong>Administration</strong><button onClick={() => setMobileMenu(false)}>×</button></header>{more.map(([id,label,icon]) => <button key={id} onClick={() => changeView(id)}><span>{icon}</span>{label}<b>›</b></button>)}</div></div>}
     <nav className="mobile-nav" aria-label="Primary navigation">
-      {navigation.filter(([id]) => ['receipts','gas','reports','overview'].includes(id)).map(([id,label,icon]) => id === 'reports'
-        ? <div className="mobile-reports" key={id}>{reportMenu(true, label, icon)}</div>
+      {primary.map(([id,label,icon]) => ['airbnb', 'reports'].includes(id)
+        ? <div className="mobile-reports" key={id}>{sectionMenu(id, true, label, icon)}</div>
         : <button key={id} className={view === id ? 'active' : ''} onClick={() => changeView(id)}><span>{icon}</span><small>{label}</small></button>)}
-      {more.length > 0 && <button className={more.some(([id]) => id === view) ? 'active' : ''} onClick={() => { setReportsOpen(false); setMobileMenu(true) }}><span>•••</span><small>More</small></button>}
+      {more.length > 0 && <button className={more.some(([id]) => id === view) ? 'active' : ''} onClick={() => { setOpenMenu(null); setMobileMenu(true) }}><span>•••</span><small>More</small></button>}
     </nav>
     {modal?.type === 'user' && <Modal title={modal.user ? 'Edit user' : 'Add a user'} onClose={() => setModal(null)}><UserForm roles={roles} user={modal.user} onSave={saveUser} onClose={() => setModal(null)}/></Modal>}
     {modal?.type === 'role' && <Modal title={modal.role ? 'Edit role' : 'Create a role'} onClose={() => setModal(null)}><RoleForm role={modal.role} onSave={saveRole} onClose={() => setModal(null)}/></Modal>}
