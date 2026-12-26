@@ -9,6 +9,7 @@ import { validateSession } from './session.js'
 import { useCallback, useId, useEffect, useMemo, useRef, useState } from 'react'
 import { api, queueReceiptPreview } from './api.js'
 import VendingMachines from './VendingMachines.jsx'
+import Cleaning from './Cleaning.jsx'
 import GasVehicles from './GasVehicles.jsx'
 import ReceiptImage from './ReceiptImage.jsx'
 import { mergePreviews, useReceiptActivity, useReceiptProgress } from './ReceiptProgress.jsx'
@@ -18,6 +19,7 @@ const NAV = [
   ['receipts', 'Receipts', 'R'],
   ['gas', 'Gas & vehicles', 'G'],
   ['vending', 'Vending machines', 'V'],
+  ['cleaning', 'Airbnb cleaning', 'A'],
   ['overview', 'Overview', '⌂'],
   ['reports', 'Financial reports', '↗'],
   ['users', 'Users', '♙'],
@@ -26,7 +28,8 @@ const NAV = [
 ]
 
 
-const ALL_PERMISSIONS = ['CONFIG_USERS_READ', 'CONFIG_ROLES_READ', 'AUDIT_LOG_READ', 'RECEIPTS_READ']
+const ALL_PERMISSIONS = ['CONFIG_USERS_READ', 'CONFIG_ROLES_READ', 'AUDIT_LOG_READ', 'RECEIPTS_READ', 'CLEANING_SUBMIT', 'CLEANING_REVIEW']
+const hasCleaning = session => canFrom(session, 'CLEANING_SUBMIT') || canFrom(session, 'CLEANING_REVIEW')
 const viewPermissions = { reports: 'RECEIPTS_READ_ALL', users: 'CONFIG_USERS_READ', roles: 'CONFIG_ROLES_READ', audit: 'AUDIT_LOG_READ' }
 
 const initials = (name = '') => name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase() || 'U'
@@ -153,9 +156,9 @@ function RoleForm({ role, onSave, onClose }) {
   return <form className="form role-editor" onSubmit={(e) => { e.preventDefault(); onSave(form) }}>
     <label>Role name<input name="name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
     {!role && <label>Role code<input name="code" required pattern="[A-Z][A-Z0-9_]{1,63}" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '') })} placeholder="TEAM_MANAGER" /></label>}
-    <fieldset><legend>Read access</legend>
+    <fieldset><legend>Permissions</legend>
       {form.code === 'EMPLOYEE' && <p>Employees can add records and see only their own receipts. Financial reports and the audit log are unavailable.</p>}
-      <p>Only super administrators can edit or delete saved records.</p><div className="permission-grid">{ALL_PERMISSIONS.filter(p => form.code !== 'EMPLOYEE' || p !== 'AUDIT_LOG_READ').map(p => <label className="check" key={p}><input name={`permissions[${p}]`} type="checkbox" checked={form.permissions.includes(p)} onChange={() => toggle(p)} /> {p === 'RECEIPTS_READ' ? (form.code === 'EMPLOYEE' ? 'Own receipts, vehicles and vending' : 'Receipts, reports, vehicles and vending') : p.replaceAll('_', ' ').toLowerCase()}</label>)}</div></fieldset>
+      <p>Only super administrators can edit or delete saved records.</p><div className="permission-grid">{ALL_PERMISSIONS.filter(p => form.code !== 'EMPLOYEE' || p !== 'AUDIT_LOG_READ').map(p => <label className="check" key={p}><input name={`permissions[${p}]`} type="checkbox" checked={form.permissions.includes(p)} onChange={() => toggle(p)} /> {p === 'CLEANING_SUBMIT' ? 'Submit Airbnb checklists' : p === 'CLEANING_REVIEW' ? 'Review all Airbnb cleanings' : p === 'RECEIPTS_READ' ? (form.code === 'EMPLOYEE' ? 'Own receipts, vehicles and vending' : 'Receipts, reports, vehicles and vending') : p.replaceAll('_', ' ').toLowerCase()}</label>)}</div></fieldset>
     {role && <label className="check"><input name="is_active" type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} /> Active role</label>}
     <footer><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button">Save role</button></footer>
   </form>
@@ -653,7 +656,8 @@ export default function App() {
       if (afterGoogleLogin || !canFrom(bootstrap, 'RECEIPTS_READ_ALL')) {
         setSummary(null)
         setReportsOpen(false)
-        setView(current => afterGoogleLogin || current === 'reports' ? 'receipts' : current)
+        setView(current => !canFrom(bootstrap, 'RECEIPTS_READ') && hasCleaning(bootstrap)
+          ? 'cleaning' : afterGoogleLogin || current === 'reports' ? 'receipts' : current)
       }
       if (afterGoogleLogin) {
         setReceipts([]); setVehicles([]); setReceiptJobs([]); setLogs([])
@@ -796,8 +800,8 @@ export default function App() {
     </>
   }
 
-  const navigation = NAV.filter(([id]) => id === 'overview' || can(viewPermissions[id] || 'RECEIPTS_READ'))
-  const more = navigation.filter(([id]) => ['vending', 'users', 'roles', 'audit'].includes(id))
+  const navigation = NAV.filter(([id]) => id === 'cleaning' ? hasCleaning(session) : id === 'overview' || can(viewPermissions[id] || 'RECEIPTS_READ'))
+  const more = navigation.filter(([id]) => ['vending', 'cleaning', 'users', 'roles', 'audit'].includes(id))
   const activeJobCount = receiptJobs.filter(job => ['queued', 'processing'].includes(job.status)).length
   return <BusinessTypes key={session.user.id} admin={session.user.is_super_admin}><VendorHistory.Provider value={receipts}><div className="shell">
     <aside>
@@ -817,6 +821,7 @@ export default function App() {
           ? { ...queued.get(job.job_id), file: job.file } : job))
         const failed = results.filter(result => result.status === 'rejected').length; if (failed) flash(`${failed} invoice${failed === 1 ? '' : 's'} could not be re-extracted.`, 'error'); else flash(`Re-extraction started for ${previews.length} invoice${previews.length === 1 ? '' : 's'}.`) }} onDelete={removeReceipt} onRefresh={() => load(true)}/> : <Empty text="You do not have permission to view receipts."/>)}
       {view === 'vending' && can('RECEIPTS_READ') && <VendingMachines can={can} Modal={Modal}/>}
+      {view === 'cleaning' && hasCleaning(session) && <Cleaning admin={session.user.is_super_admin} submit={can('CLEANING_SUBMIT')} review={can('CLEANING_REVIEW')} Modal={Modal}/>}
       {view === 'gas' && can('RECEIPTS_READ') && <GasVehicles ownFuel={!can('RECEIPTS_READ_ALL')} canEdit={can('RECEIPTS_UPDATE')} vehicles={vehicles} receipts={receipts.filter(item => item.category === 'gas' && item.vehicle_id)} canCreate={can('RECEIPTS_CREATE')} canDelete={can('RECEIPTS_DELETE')} onRefresh={async () => setVehicles(await api('/vehicles'))} onAddReceipt={() => setModal({type:'upload', documentType:'gas-receipt'})}/>}
       {view === 'reports' && can('RECEIPTS_READ_ALL') && <Reports entries={entries} setEntries={setEntries}
         canEdit={can('RECEIPTS_UPDATE')} error={reportError} retry={() => setReportRevision(n => n + 1)}

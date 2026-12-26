@@ -168,3 +168,13 @@ useReceiptActivity checks for changes across devices and mergePreviews retains l
 ## `src/VendorField.jsx`
 
 - `VendorHistory` supplies the current receipt list to `VendorField` in UploadForm and ReceiptDetails. `vendorNames` deduplicates visible names and includes Meta. Selection changes only the vendor.
+
+## src/Cleaning.jsx
+App lists Airbnb cleaning in navigation and More. Cleaning loads houses and completed visits. HouseEditor creates room templates for super admins. Checklist submits with CLEANING_SUBMIT or displays completed visits with CLEANING_REVIEW.
+HouseEditor links bedrooms to washrooms by room index. PhotoUpload sends room references or visit photos to OneDrive. RoomPhoto loads protected images on demand.
+HouseEditor saves name-only houses and preloads saved rooms for PATCH edits. Cleaning hides empty houses from cleaners and uses visit checklist snapshots for history.
+TaskListEditor sets scope per task. HouseEditor stores shared_tasks and individual room tasks separately. checklistTasks combines both per room for completion and review.
+HouseEditor records optional floor labels. roomLabel includes the floor in room lists, linked rooms and checklists.
+ReferencePhotoField previews a file for each room in HouseEditor. sendRoomPhoto uploads each selection after house persistence, retaining pending files on partial failure.
+RoomTypePicker adds and selects custom room types inline. HouseEditor collects available types from saved rooms across houses.
+ReferencePhotoField starts each room above its name, showing the selected preview or the saved RoomPhoto opened by default.

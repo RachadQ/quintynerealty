@@ -1696,3 +1696,44 @@ body:has(.receipt-reader[open]) { overflow: hidden }
 @media (max-width: 700px) {
   .ocr-actions .button { flex: 1 0 100% }
 }
+
+.cleaning, .cleaning .modal h2 { overflow-wrap: anywhere; min-width: 0 }
+.cleaning .panel { margin-top: 16px }
+.cleaning .button, .cleaning .icon-button, .cleaning .check, .cleaning .text-button { min-height: 44px; min-width: 44px }
+.clean-row, .cleaning.form footer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px }
+.clean-row > div, .clean-row h2 { flex: 1 1 180px; min-width: 0; margin: 0 }
+.panel .clean-row { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; justify-content: flex-end }
+.cleaning.form fieldset { min-width: 0 }
+.cleaning.form legend { font-size: 16px; font-weight: bold; max-width: 100%; color: var(--ink) }
+.cleaning.form label { display: block; font-size: 14px; margin-top: 12px }
+.cleaning.form label.check { display: flex; margin: 0; font-size: 16px }
+.cleaning .check input { width: 22px; height: 22px; flex: none; accent-color: var(--green) }
+.room-tasks { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px }
+.room-tasks ol { list-style: none; padding: 0; margin: 0 0 12px }
+.room-tasks li { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: end; column-gap: 8px; padding-bottom: 12px }
+.room-tasks li + li { border-top: 1px solid var(--line) }
+.room-tasks li label { min-width: 0 }
+.room-tasks li .task-scope, .room-tasks li small { grid-column: 1 / -1 }
+.cleaning.form .task-scope select { width: 100%; font-size: 16px }
+.room-tasks li input { min-height: 48px; scroll-margin-block: 90px }
+.room-tasks li .button { width: 44px; height: 48px; font-size: 20px }
+.cleaning [role=alert] { color: #a93649; flex-basis: 100% }
+.cleaning.form footer strong { margin-right: auto; font-size: 14px }
+@media (max-width: 700px) {
+  .cleaning.form input { font-size: 16px }
+  .cleaning .panel { padding: 16px }
+  .cleaning .modal-backdrop { grid-template-columns: minmax(0, 1fr) }
+  .cleaning .modal .icon-button { flex-shrink: 0 }
+  .cleaning .clean-row > .button { flex-grow: 1 }
+}
+.cleaning.form select { height: 48px; min-width: 0; font-size: 16px }
+.room-type-entry { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-end; gap: 10px }
+.room-type-entry label { flex: 1 1 200px; min-width: 0 }
+.room-type-entry .button { min-height: 48px }
+.cleaning.form img { display: block; max-width: 100%; max-height: 50vh; margin: 10px auto; object-fit: contain }
+.cleaning.form input[type=file] { min-width: 0; max-width: 100%; min-height: 48px; font-size: 16px; overflow: hidden }
+.cleaning.form small { color: #545c71 }
+.cleaning.form fieldset p { font-size: 14px; color: #484178 }
+.room-reference { padding-bottom: 16px; border-bottom: 1px solid var(--line) }
+.room-reference .button { margin-top: 8px }
+.cleaning.form .room-reference img { max-height: 220px; border-radius: 10px }
