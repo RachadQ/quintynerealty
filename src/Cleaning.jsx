@@ -58,11 +58,11 @@ function roomLabel(room) {
   return room?.floor ? `${room.name} (${room.floor})` : room?.name
 }
 
-function RoomSection({ title, floor, photo, editorId, busy, children }) {
+function RoomSection({ title, floor, photo, editorId, resetPhoto, removePhoto, busy, children }) {
   const [preview, setPreview] = useState('')
   const [expanded, setExpanded] = useState(false)
   const thumbnail = useRoomImage(photo, true)
-  const full = useRoomImage(expanded && !preview ? photo : null)
+  const full = useRoomImage((editorId != null ? thumbnail.url : expanded) && !preview ? photo : null)
   const image = preview || thumbnail.url
   return <details className="room-section" onToggle={event => setExpanded(event.currentTarget.open)} onInvalid={event => { event.currentTarget.open = true }}>
     <summary>
@@ -72,11 +72,17 @@ function RoomSection({ title, floor, photo, editorId, busy, children }) {
       </span>}
     </summary>
     <fieldset disabled={busy} aria-label={title}>
-      {expanded && (full.url || image) && <img className="room-preview" src={full.url || image} alt={title} />}
+      {expanded && (full.url || image || (editorId != null && photo)) && <div className="room-photo-preview">
+        {full.url || image
+          ? <img className="room-preview" src={full.url || image} alt={title} />
+          : <span className="room-placeholder">Loading photo…</span>}
+        {editorId != null && <button type="button" className="room-photo-remove" aria-label={'Remove photo for ' + title}
+          title="Remove photo" onClick={removePhoto}>×</button>}
+      </div>}
       {expanded && !preview && photo && !full.url && (full.error
         ? <div role="alert">{full.error}</div>
         : <small role="status">Loading larger photo...</small>)}
-      {editorId != null && <ReferencePhotoField key={photo || 'new'} photo={photo} id={editorId} setPreview={setPreview} />}
+      {editorId != null && <ReferencePhotoField key={(photo || 'new') + ':' + resetPhoto} photo={photo} id={editorId} setPreview={setPreview} />}
       {children}
     </fieldset>
   </details>
@@ -312,6 +318,8 @@ function RoomTypePicker({ value, options, onSelect, register, changeType }) {
 function HouseEditor({ house, houses, defaults, roomTypes, register, changeType, save, busy, error }) {
   const saved = house?.rooms || []
   const [rooms, setRooms] = useState(() => saved.map((_, i) => i))
+  const [removedPhotos, setRemovedPhotos] = useState(() => new Set())
+  const [photoResets, setPhotoResets] = useState({})
   const [tasks, setTasks] = useState(() => [
     ...(house?.shared_tasks || []).map(text => ({ roomId: null, text })),
     ...saved.flatMap((room, roomId) => room.tasks.map(text => ({ roomId, text })))
@@ -363,13 +371,20 @@ function HouseEditor({ house, houses, defaults, roomTypes, register, changeType,
       tasks: taskNames(id)
     }))
     const files = rooms.map(id => event.currentTarget.elements.namedItem('reference' + id).files[0])
-    save({ name: form.get('house').trim(), rooms: data, shared_tasks: rooms.length ? taskNames(null) : [] }, files)
+    const body = { name: form.get('house').trim(), rooms: data, shared_tasks: rooms.length ? taskNames(null) : [] }
+    if (house) body.removed_photos = [...removedPhotos]
+    save(body, files)
   }
   return <form className="form cleaning" onSubmit={create}>
     <label>House name<input disabled={busy} name="house" defaultValue={house?.name} required maxLength={120} placeholder="Lake cottage" /></label>
     {!rooms.length && <p>You can save this house now and add rooms later.</p>}
-    {rooms.map((id, i) => <RoomSection key={id} busy={busy} editorId={id}
-      title={names[id]?.trim() || 'Room ' + (i + 1)} floor={floors[id]} photo={saved[i]?.photo}>
+    {rooms.map((id, i) => <RoomSection key={id} busy={busy} editorId={id} resetPhoto={photoResets[id] || 0}
+      removePhoto={() => {
+        if (saved[id]?.photo) setRemovedPhotos(current => new Set(current).add(id))
+        setPhotoResets(current => ({ ...current, [id]: (current[id] || 0) + 1 }))
+      }}
+      title={names[id]?.trim() || 'Room ' + (i + 1)} floor={floors[id]}
+      photo={removedPhotos.has(id) ? null : saved[id]?.photo}>
       <label>Room name<input required name={'room' + id} defaultValue={saved[id]?.name} maxLength={120} placeholder="Kitchen" onChange={e => setNames({ ...names, [id]: e.target.value })} /></label>
       <label>Floor (optional)
         <input name={'floor' + id} value={floors[id] || ''} maxLength={60} placeholder="Basement, main floor, 2nd floor"

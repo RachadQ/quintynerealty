@@ -1760,6 +1760,14 @@ body:has(.receipt-reader[open]) { overflow: hidden }
 .room-placeholder { display: grid; place-items: center; background: #f3f4f8; color: #545c71; font-size: 11px }
 .cleaning.form .room-section fieldset { margin: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0 }
 .cleaning.form .room-preview { max-height: 220px; border-radius: 10px }
+.room-photo-preview { position: relative; width: fit-content; max-width: 100%; margin: 10px auto }
+.room-photo-preview .room-preview { margin: 0 }
+.room-photo-remove {
+  position: absolute; top: 8px; right: 8px; width: 44px; height: 44px;
+  border: 0; border-radius: 50%; background: #17213acc; color: white;
+  font-size: 28px; line-height: 1; cursor: pointer
+}
+.room-photo-remove:focus-visible { outline: 3px solid var(--violet); outline-offset: 2px }
 .room-upload-status { margin-bottom: 16px; overflow-wrap: anywhere; font-size: 14px }
 .room-upload-status .button { min-height: 44px }
 .room-upload-status [role=alert] { color: #a93649 }
