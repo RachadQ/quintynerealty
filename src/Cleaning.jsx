@@ -170,7 +170,19 @@ function roomTypeSummary(rooms, defaults) {
     const label = originalLabels.has(kind) ? defaults[kind] || originalLabels.get(kind) : kind
     counts.set(label, (counts.get(label) || 0) + 1)
   }
-  return Array.from(counts, ([label, count]) => `${label} - ${count}`).join(' · ') || 'No rooms yet'
+  return Array.from(counts, ([label, count]) => `${label} - ${count}`)
+}
+
+function RoomTypeSummary({ rooms, defaults }) {
+  const items = roomTypeSummary(rooms, defaults)
+  return <p className="room-type-summary">
+    {items.length
+      ? items.map((item, index) => <span className="room-type-count" key={item}>
+        {index > 0 && <span className="room-type-divider" aria-hidden="true" />}
+        {item}
+      </span>)
+      : 'No rooms yet'}
+  </p>
 }
 
 function RoomTypePicker({ value, options, onSelect, register, changeType }) {
@@ -644,7 +656,7 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
       <h3>House checklists</h3>
       {!busy && !error && !visibleHouses.length && <p>{admin ? 'No houses yet. Create a house to get started.' : 'No checklists are ready yet.'}</p>}
       {visibleHouses.map(house => <div className="clean-row" key={house.id}>
-        <div><strong>{house.name}</strong><p>{roomTypeSummary(house.rooms, defaults)}</p></div>
+        <div><strong>{house.name}</strong><RoomTypeSummary rooms={house.rooms} defaults={defaults}/></div>
         {admin && <button className="button secondary" disabled={busy || savingHouses.has(house.id)} onClick={() => open({ edit: house })}>Edit house</button>}
         {admin && house.rooms.length > 0 && <button className="button secondary" disabled={busy || savingHouses.has(house.id)} onClick={() => open({ house, manage: true })}>Room photos</button>}
         {house.rooms.length > 0 && <button className="button" disabled={busy || savingHouses.has(house.id)} onClick={() => open({ house })}>Start cleaning</button>}

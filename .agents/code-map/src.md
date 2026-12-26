@@ -175,6 +175,7 @@ HouseEditor links bedrooms to washrooms by room index. PhotoUpload sends room re
 HouseEditor saves name-only houses and preloads saved rooms for PATCH edits. Cleaning hides empty houses from cleaners and uses visit checklist snapshots for history.
 TaskListEditor sets scope per task. HouseEditor stores shared_tasks and individual room tasks separately. checklistTasks combines both per room for completion and review.
 HouseEditor records optional floor labels. roomLabel includes the floor in room lists, linked rooms and checklists.
+roomTypeSummary displays counts by room type with distinct separators in the house list.
 ReferencePhotoField previews a file for each room in HouseEditor. Edit-house image previews preload originals after their thumbnails, and the X control clears saved or selected room photos. sendRoomPhoto uploads each selection after house persistence, retaining pending files on partial failure.
 RoomTypePicker registers custom types immediately via POST /cleaning/room-types. Cleaning loads shared names on refresh and HouseEditor also includes types from existing rooms.
 ReferencePhotoField starts each room above its name, showing the selected preview or the saved RoomPhoto opened by default.

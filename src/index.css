@@ -1702,6 +1702,9 @@ body:has(.receipt-reader[open]) { overflow: hidden }
 .cleaning .button, .cleaning .icon-button, .cleaning .check, .cleaning .text-button { min-height: 44px; min-width: 44px }
 .clean-row, .cleaning.form footer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px }
 .clean-row > div, .clean-row h2 { flex: 1 1 180px; min-width: 0; margin: 0 }
+.cleaning .room-type-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px }
+.room-type-count { display: inline-flex; align-items: center; gap: 10px }
+.room-type-divider { width: 3px; height: 16px; border-radius: 2px; background: var(--violet) }
 .panel .clean-row { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; justify-content: flex-end }
 .cleaning.form fieldset { min-width: 0 }
 .cleaning.form legend { font-size: 16px; font-weight: bold; max-width: 100%; color: var(--ink) }
