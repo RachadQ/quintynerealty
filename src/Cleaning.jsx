@@ -508,37 +508,36 @@ function PhotoUpload({ busy, manage, onUpload }) {
   </label>
 }
 
-function Checklist({ house, visit, manage, save, busy, error, upload }) {
-  const [photos, setPhotos] = useState({})
-  const [checked, setChecked] = useState([])
-  const [id] = useState(() => crypto.randomUUID())
+function Checklist({ house, visit, ticket, manage, save, busy, error, upload, toggle, close, savingTask }) {
+  const record = visit || ticket
+  const checked = record?.completed || []
+  const active = record?.status === 'in_progress'
   const total = house.rooms.reduce((n, room) => n + checklistTasks(house, room).length, 0)
   let index = 0
   return <div className="form cleaning">
-    {visit && <strong>Completed by {visit.cleaner} · {visitTime(visit.submitted_at)}</strong>}
+    {active && <strong>Cleaning in progress · {record.cleaner}</strong>}
+    {record?.started_at && <p>Started {visitTime(record.started_at)}</p>}
+    {visit && !active && <strong>Completed by {visit.cleaner} · {visitTime(visit.submitted_at)}</strong>}
     {house.rooms.map((room, i) => <RoomSection key={i} title={room.name} floor={room.floor}
       links={linkedRooms(house.rooms, i)} photo={room.photo} busy={busy}>
-      {visit?.photos?.[i] && <RoomPhoto photo={visit.photos[i]} label="Cleaning photo" />}
-      {photos[i] && <RoomPhoto key={photos[i]} photo={photos[i]} label="Uploaded cleaning photo" />}
-      {!visit && <PhotoUpload busy={busy} manage={manage} onUpload={async file => {
-        const photo = await upload(i, file, manage ? null : id)
-        if (photo && !manage) setPhotos(current => ({ ...current, [i]: photo }))
-        return photo
-      }} />}
+      {record?.photos?.[i] && <RoomPhoto key={record.photos[i]} photo={record.photos[i]} label="Cleaning photo" />}
+      {!visit && <PhotoUpload busy={busy} manage={manage} onUpload={file => upload(i, file, ticket?.id)} />}
       {!manage && checklistTasks(house, room).map(task => {
         const n = index++
         return <label className="check" key={n}>
-          <input type="checkbox" disabled={!!visit || busy} checked={!!visit || checked.includes(n)}
-            onChange={e => setChecked(e.target.checked ? [...checked, n] : checked.filter(x => x !== n))} />
-          <span>{task}</span>
+          <input type="checkbox" disabled={!!visit || busy}
+            checked={savingTask?.index === n ? savingTask.checked : !active || checked.includes(n)}
+            onChange={e => toggle(n, e.target.checked)} />
+          <span>{task}{record?.checked_at?.[n] && <small>Checked {visitTime(record.checked_at[n])}</small>}</span>
         </label>
       })}
     </RoomSection>)}
     {!visit && <footer>
       {error && <span role="alert">{error}</span>}
       {manage ? <button className="button" disabled={busy} onClick={() => save(null)}>Done</button> : <>
-      <strong aria-live="polite">{checked.length} of {total} done</strong>
-      <button className="button" disabled={busy || checked.length !== total} onClick={() => save({ id, completed: checked, photos, revision: house.revision ?? 0 })}>{busy ? 'Sending…' : 'Submit checklist'}</button></>}
+      <strong aria-live="polite">{savingTask ? 'Saving…' : checked.length + ' of ' + total + ' done'}</strong>
+      <button className="button secondary" disabled={busy} onClick={close}>Save &amp; exit</button>
+      <button className="button" disabled={busy || checked.length !== total} onClick={() => save({ id: ticket.id, completed: checked })}>Submit checklist</button></>}
     </footer>}
   </div>
 }
@@ -549,6 +548,8 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
   const [typeError, setTypeError] = useState('')
   const [houses, setHouses] = useState([])
   const [visits, setVisits] = useState([])
+  const [tickets, setTickets] = useState([])
+  const [savingTask, setSavingTask] = useState(null)
   const [dialog, setDialog] = useState(null)
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
@@ -604,11 +605,13 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
     const options = { signal: controller.signal }
     setBusy(true)
     setError('')
-    Promise.all([api('/cleaning/houses', options), review ? api('/cleaning/visits', options) : []])
-      .then(([list, history]) => {
+    Promise.all([api('/cleaning/houses', options), review ? api('/cleaning/visits', options) : [],
+      api('/cleaning/progress', { ...options, cache: 'no-store' })])
+      .then(([list, history, progress]) => {
         if (!controller.signal.aborted) {
           setHouses(list)
           setVisits(history)
+          setTickets(progress)
         }
       })
       .catch(e => { if (!controller.signal.aborted) setError(e.message) })
@@ -630,7 +633,7 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
       return { ...house, rooms: house.rooms.map((room, i) => i === done.index ? { ...room, photo: done.photo } : room) }
     }
     setHouses(list => list.map(withPhoto))
-    setDialog(current => current?.house && !current.visit ? { ...current, house: withPhoto(current.house) } : current)
+    setDialog(current => current?.manage ? { ...current, house: withPhoto(current.house) } : current)
   }, [uploads.completed])
 
   function open(next) {
@@ -639,13 +642,51 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
     setDialog(next)
   }
 
+  function showTicket(ticket) {
+    setTickets(list => [ticket, ...list.filter(item => item.id !== ticket.id &&
+      !(item.mine && item.house_id === ticket.house_id))])
+    open({ ticket, house: { ...ticket.checklist, id: ticket.house_id } })
+  }
+
+  async function start(house) {
+    setBusy(true)
+    setError('')
+    try {
+      showTicket(await api('/cleaning/houses/' + house.id + '/start', { method: 'POST' }))
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function toggle(index, checked) {
+    const { ticket } = dialog
+    setBusy(true)
+    setSavingTask({ index, checked })
+    setError('')
+    try {
+      const update = await api('/cleaning/progress/' + ticket.id + '/tasks/' + index, {
+        method: 'PATCH', body: JSON.stringify({ checked })
+      })
+      showTicket({ ...ticket, ...update, checked_at: update.checked_at })
+    } catch (e) {
+      setError('Could not confirm this change. ' + e.message)
+    } finally {
+      setBusy(false)
+      setSavingTask(null)
+    }
+  }
+
   async function upload(index, file, visit) {
     const house = dialog.house
     setBusy(true)
     setError('')
     try {
       const photo = await sendRoomPhoto(house.id, index, file, visit ? { visit } : {})
-      if (!visit) {
+      if (visit) {
+        showTicket({ ...dialog.ticket, photos: { ...dialog.ticket.photos, [index]: photo } })
+      } else {
         const updated = { ...house, rooms: house.rooms.map((room, i) => i === index ? { ...room, photo } : room) }
         setHouses(list => list.map(h => h.id === updated.id ? updated : h))
         setDialog({ house: updated, manage: true })
@@ -684,6 +725,7 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
         method: 'POST', body: JSON.stringify(body)
       })
       if (review) setVisits([visit, ...visits].slice(0, 100))
+      setTickets(list => list.filter(ticket => ticket.id !== visit.id))
       setMessage('Checklist submitted for ' + house.name + '.')
       setDialog(null)
     } catch (e) {
@@ -695,6 +737,7 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
 
   const savingHouses = new Set(uploads.jobs.filter(job => job.body).map(job => job.houseId))
   const visibleHouses = admin ? houses : houses.filter(h => h.rooms.length)
+  const mine = new Map(tickets.filter(t => t.mine).map(t => [t.house_id, t]))
   return <section className="cleaning">
     <div className="clean-row">
       <h2>Airbnb cleaning</h2>
@@ -708,10 +751,19 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
       <h3>House checklists</h3>
       {!busy && !error && !visibleHouses.length && <p>{admin ? 'No houses yet. Create a house to get started.' : 'No checklists are ready yet.'}</p>}
       {visibleHouses.map(house => <div className="clean-row" key={house.id}>
-        <div><strong>{house.name}</strong><RoomTypeSummary rooms={house.rooms} defaults={defaults}/></div>
+        <div><strong>{house.name}</strong><RoomTypeSummary rooms={house.rooms} defaults={defaults}/>
+          {mine.has(house.id) && <strong className="clean-progress">Cleaning in progress · {mine.get(house.id).completed.length} of {mine.get(house.id).total} done</strong>}
+        </div>
         {admin && <button className="button secondary" disabled={busy || savingHouses.has(house.id)} onClick={() => open({ edit: house })}>Edit house</button>}
         {admin && house.rooms.length > 0 && <button className="button secondary" disabled={busy || savingHouses.has(house.id)} onClick={() => open({ house, manage: true })}>Room photos</button>}
-        {house.rooms.length > 0 && <button className="button" disabled={busy || savingHouses.has(house.id)} onClick={() => open({ house })}>Start cleaning</button>}
+        {house.rooms.length > 0 && <button className="button" disabled={busy || savingHouses.has(house.id)} onClick={() => start(house)}>{mine.has(house.id) ? 'Resume cleaning' : 'Start cleaning'}</button>}
+      </div>)}
+    </article>}
+    {review && tickets.length > 0 && <article className="panel">
+      <h3>Cleanings in progress</h3>
+      {tickets.map(ticket => <div className="clean-row" key={ticket.id}>
+        <div><strong>{ticket.checklist.name}</strong><p>{ticket.cleaner} · {ticket.completed.length} of {ticket.total} done</p></div>
+        <button className="button secondary" disabled={busy} onClick={() => open({ house: ticket.checklist, visit: ticket })}>View progress</button>
       </div>)}
     </article>}
     {review && <article className="panel">
@@ -727,7 +779,8 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
       })}
     </article>}
     {dialog && <Modal title={dialog.edit ? 'Edit house' : dialog.house?.name || 'New house'} onClose={() => !busy && open(null)}>
-      {dialog.house ? <Checklist upload={upload} {...dialog} save={save} busy={busy} error={error}/> : <HouseEditor defaults={defaults} house={dialog.edit} houses={houses} roomTypes={roomTypes} register={register} changeType={changeType} save={save} busy={busy} error={error}/>}
+      {dialog.house ? <Checklist upload={upload} {...dialog} save={save} busy={busy} error={error}
+        savingTask={savingTask} toggle={toggle} close={() => open(null)}/> : <HouseEditor defaults={defaults} house={dialog.edit} houses={houses} roomTypes={roomTypes} register={register} changeType={changeType} save={save} busy={busy} error={error}/>}
     </Modal>}
   </section>
 }

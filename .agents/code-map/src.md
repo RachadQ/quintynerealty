@@ -170,7 +170,7 @@ useReceiptActivity checks for changes across devices and mergePreviews retains l
 - `VendorHistory` supplies the current receipt list to `VendorField` in UploadForm and ReceiptDetails. `vendorNames` deduplicates visible names and includes Meta. Selection changes only the vendor.
 
 ## src/Cleaning.jsx
-App sectionMenu exposes Airbnb in desktop and bottom navigation with Cleaning and Inventory requests. Overview moves to More when needed. Cleaning loads houses and completed visits. HouseEditor creates room templates for super admins. Checklist submits with CLEANING_SUBMIT or displays completed visits with CLEANING_REVIEW.
+App sectionMenu exposes Airbnb in desktop and bottom navigation with Cleaning and Inventory requests. Overview moves to More when needed. Cleaning loads houses, active tickets and completed visits. start opens or resumes the cleaner snapshot. toggle persists each checkbox and Checklist shows authorized timestamps. HouseEditor creates room templates for super admins. Checklist submits with CLEANING_SUBMIT or displays completed visits with CLEANING_REVIEW.
 HouseEditor links bedrooms to washrooms by room index. PhotoUpload sends room references or visit photos to OneDrive. RoomPhoto loads protected images on demand.
 HouseEditor saves name-only houses and preloads saved rooms for PATCH edits. Cleaning hides empty houses from cleaners and uses visit checklist snapshots for history.
 TaskListEditor supports room, room type and house scopes. HouseEditor stores type tasks first in each matching room and restores their scope via type_task_count. HouseEditor stores shared_tasks and individual room tasks separately. checklistTasks combines both per room for completion and review.
