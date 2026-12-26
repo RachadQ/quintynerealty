@@ -48,12 +48,15 @@ function TaskItems({ items = [], change, title }) {
 }
 
 function TaskListEditor({ roomId, kind, label, tasks, setTasks, addTask }) {
-  const rows = tasks.filter(task => task.roomId === null || task.roomId === roomId || task.kind === kind)
+  const general = roomId === 'general'
+  const rows = tasks.filter(task => task.roomId === roomId ||
+    (!general && (task.roomId === null || task.kind === kind)))
   function update(key, changes) {
     setTasks(current => current.map(task => task.key === key ? { ...task, ...changes } : task))
   }
   return <div className="room-tasks">
-    <strong>Room checklist</strong>
+    <strong>{general ? 'General tasks' : 'Room checklist'}</strong>
+    {general && <p>Complete once per cleaning, such as wiping down stair handles.</p>}
     <ol>
       {rows.map((row, index) => <li key={row.key}>
         <label>
@@ -75,7 +78,7 @@ function TaskListEditor({ roomId, kind, label, tasks, setTasks, addTask }) {
           onClick={() => setTasks(current => current.filter(task => task.key !== row.key))}>&times;</button>
         <TaskItems items={row.items} title={row.text || 'task ' + (index + 1)}
           change={items => update(row.key, { items })}/>
-        <label className="task-scope">Applies to
+        {!general && <label className="task-scope">Applies to
           <select value={row.kind ? 'type' : row.roomId === null ? 'all' : 'room'}
             onChange={event => {
               const scope = event.target.value
@@ -86,12 +89,14 @@ function TaskListEditor({ roomId, kind, label, tasks, setTasks, addTask }) {
             <option value="type">All rooms of type: {label}</option>
             <option value="all">All rooms in this house</option>
           </select>
-        </label>
+        </label>}
         {row.roomId === null && <small>Editing or removing this task affects every room.</small>}
         {row.kind && <small>Editing or removing this task affects all rooms of this type in this house.</small>}
       </li>)}
     </ol>
-    {rows.length < 50 && <button type="button" className="button secondary" onClick={() => addTask(roomId)}>+ Add task</button>}
+    {rows.length < 50 && <button type="button" className="button secondary" onClick={() => addTask(roomId)}>
+      {general ? '+ Add general task' : '+ Add task'}
+    </button>}
   </div>
 }
 
@@ -100,9 +105,11 @@ function checklistTasks(house, room) {
 }
 
 function checklistSize(house) {
-  return house.rooms.reduce((sum, room) => sum + checklistTasks(house, room)
-    .reduce((count, task) => count + (task.items?.length || 1), 0), 0)
+  const count = tasks => tasks.reduce((sum, task) => sum + (task.items?.length || 1), 0)
+  return house.rooms.reduce((sum, room) => sum + count(checklistTasks(house, room)), count(house.general_tasks || []))
 }
+
+const hasChecklist = house => house.rooms.length > 0 || house.general_tasks?.length > 0
 
 function roomLabel(room) {
   return room?.floor ? `${room.name} (${room.floor})` : room?.name
@@ -390,6 +397,7 @@ function HouseEditor({ house, houses, defaults, roomTypes, register, changeType,
   const [removedPhotos, setRemovedPhotos] = useState(() => new Set())
   const [photoResets, setPhotoResets] = useState({})
   const [tasks, setTasks] = useState(() => [
+    ...(house?.general_tasks || []).map(text => ({ roomId: 'general', text })),
     ...(house?.shared_tasks || []).map(text => ({ roomId: null, text })),
     ...saved.flatMap((room, roomId) => {
       const count = room.type_task_count || 0
@@ -464,12 +472,14 @@ function HouseEditor({ house, houses, defaults, roomTypes, register, changeType,
       }
     })
     const files = rooms.map(id => event.currentTarget.elements.namedItem('reference' + id).files[0])
-    const body = { name: form.get('house').trim(), rooms: data, shared_tasks: rooms.length ? taskNames(null) : [] }
+    const body = { name: form.get('house').trim(), rooms: data, general_tasks: taskNames('general'),
+      shared_tasks: rooms.length ? taskNames(null) : [] }
     if (house) body.removed_photos = [...removedPhotos]
     save(body, files)
   }
   return <form className="form cleaning" onSubmit={create}>
     <label>House name<input disabled={busy} name="house" defaultValue={house?.name} required maxLength={120} placeholder="Lake cottage" /></label>
+    <TaskListEditor roomId="general" tasks={tasks} setTasks={setTasks} addTask={addTask}/>
     {!rooms.length && <p>You can save this house now and add rooms later.</p>}
     {rooms.map((id, i) => <RoomSection key={id} busy={busy} editorId={id} resetPhoto={photoResets[id] || 0}
       removePhoto={() => {
@@ -517,7 +527,7 @@ function HouseEditor({ house, houses, defaults, roomTypes, register, changeType,
       {i >= saved.length && <button type="button" className="text-button" onClick={() => {
         setRooms(rooms.filter(r => r !== id))
         clearLinks(id)
-        setTasks(current => current.filter(task => task.roomId !== id && rooms.length > 1))
+        setTasks(current => current.filter(task => task.roomId === 'general' || (task.roomId !== id && rooms.length > 1)))
         setTypes({ ...types, [id]: undefined })
         setNames({ ...names, [id]: '' })
         setFloors({ ...floors, [id]: '' })
@@ -601,23 +611,28 @@ function Checklist({ house, visit, ticket, manage, save, busy, error, upload, to
       <span>{text}{record?.checked_at?.[n] && <small>Checked {visitTime(record.checked_at[n])}</small>}</span>
     </label>
   }
+  function renderTask(task) {
+    if (typeof task === 'string') return renderItem(task)
+    const count = task.items.filter((_, i) => done(index + i)).length
+    return <div className="task-group" key={index} role="group" aria-label={task.title}>
+      <strong>{task.title}</strong>
+      <small>{count === task.items.length ? '✓ Complete' : count + ' of ' + task.items.length + ' done'}</small>
+      {task.items.map(renderItem)}
+    </div>
+  }
   return <div className="form cleaning">
     {active && <strong>Cleaning in progress · {record.cleaner}</strong>}
     {record?.started_at && <p>Started {visitTime(record.started_at)}</p>}
     {visit && !active && <strong>Completed by {visit.cleaner} · {visitTime(visit.submitted_at)}</strong>}
+    {!manage && house.general_tasks?.length > 0 && <fieldset>
+      <legend>General tasks</legend>
+      {house.general_tasks.map(renderTask)}
+    </fieldset>}
     {house.rooms.map((room, i) => <RoomSection key={i} title={room.name} floor={room.floor}
       links={linkedRooms(house.rooms, i)} photo={room.photo} busy={busy}>
       {record?.photos?.[i] && <RoomPhoto key={record.photos[i]} photo={record.photos[i]} label="Cleaning photo" />}
       {!visit && <PhotoUpload busy={busy} manage={manage} onUpload={file => upload(i, file, ticket?.id)} />}
-      {!manage && checklistTasks(house, room).map(task => {
-        if (typeof task === 'string') return renderItem(task)
-        const count = task.items.filter((_, i) => done(index + i)).length
-        return <div className="task-group" key={index} role="group" aria-label={task.title}>
-          <strong>{task.title}</strong>
-          <small>{count === task.items.length ? '✓ Complete' : count + ' of ' + task.items.length + ' done'}</small>
-          {task.items.map(renderItem)}
-        </div>
-      })}
+      {!manage && checklistTasks(house, room).map(renderTask)}
     </RoomSection>)}
     {!visit && <footer>
       {error && <span role="alert">{error}</span>}
@@ -848,7 +863,9 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
   async function save(body, files = []) {
     if (dialog.manage) return open(null)
     const house = dialog.house
-    if (!house && body.rooms.some(room => checklistTasks(body, room).some(task => task.items && !task.title))) {
+    const missingTitle = task => task.items && !task.title
+    if (!house && (body.general_tasks.some(missingTitle) ||
+        body.rooms.some(room => checklistTasks(body, room).some(missingTitle)))) {
       setError('Give each task with checklist items a name.')
       return
     }
@@ -887,7 +904,7 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
   }
 
   const savingHouses = new Set(uploads.jobs.filter(job => job.body).map(job => job.houseId))
-  const visibleHouses = admin ? houses : houses.filter(h => h.rooms.length)
+  const visibleHouses = admin ? houses : houses.filter(hasChecklist)
   const mine = new Map(tickets.filter(t => t.mine).map(t => [t.house_id, t]))
   return <section className="cleaning">
     <div className="clean-row">
@@ -907,7 +924,7 @@ export default function Cleaning({ uploads, admin, submit, review, Modal }) {
         </div>
         {admin && <button className="button secondary" disabled={busy || savingHouses.has(house.id)} onClick={() => open({ edit: house })}>Edit house</button>}
         {admin && house.rooms.length > 0 && <button className="button secondary" disabled={busy || savingHouses.has(house.id)} onClick={() => open({ house, manage: true })}>Room photos</button>}
-        {house.rooms.length > 0 && <button className="button" disabled={busy || savingHouses.has(house.id)}
+        {hasChecklist(house) && <button className="button" disabled={busy || savingHouses.has(house.id)}
           onClick={() => mine.has(house.id) ? start(house) : open({ team: house })}>{mine.has(house.id) ? 'Resume cleaning' : 'Start cleaning'}</button>}
       </div>)}
     </article>}
